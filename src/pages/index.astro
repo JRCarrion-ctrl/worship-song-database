@@ -1,11 +1,197 @@
 ---
-import Welcome from '../components/Welcome.astro';
+// src/pages/index.astro
 import Layout from '../layouts/Layout.astro';
+import { actions } from 'astro:actions';
 
-// Welcome to Astro! Wondering what to do next? Check out the Astro documentation at https://docs.astro.build
-// Don't want to use any of this? Delete everything in this file, the `assets`, `components`, and `layouts` directories, and start fresh.
+const query = `
+  query GetSongs {
+    worship_songs_library(order_by: {title: asc}) {
+      id
+      title
+      artist
+      bpm
+      language
+      firestore_id
+    }
+  }
+`;
+
+const response = await fetch(import.meta.env.HASURA_ENDPOINT, {
+  method: 'POST',
+  headers: {
+    'Content-Type': 'application/json',
+    'x-hasura-admin-secret': import.meta.env.HASURA_ADMIN_SECRET,
+  },
+  body: JSON.stringify({ query }),
+});
+
+const json = await response.json();
+const songs = json.data?.worship_songs_library || [];
 ---
 
-<Layout>
-	<Welcome />
+<Layout title="Song Library | CCF Worship">
+  
+  <header class="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-8">
+    <div>
+      <h1 class="text-3xl font-black text-slate-900">Master Library</h1>
+      <p class="text-slate-500 font-medium">Manage and organize your worship repertoire</p>
+    </div>
+
+    <div class="flex items-center gap-3">
+      <div class="bg-white p-1 rounded-xl border border-slate-200 flex shadow-sm" id="lang-filter">
+        <button data-lang="All" class="px-4 py-1.5 rounded-lg text-xs font-bold transition-all bg-slate-900 text-white">All</button>
+        <button data-lang="English" class="px-4 py-1.5 rounded-lg text-xs font-bold transition-all text-slate-500 hover:text-slate-700">English</button>
+        <button data-lang="Spanish" class="px-4 py-1.5 rounded-lg text-xs font-bold transition-all text-slate-500 hover:text-slate-700">Spanish</button>
+      </div>
+
+      <button 
+        id="open-modal"
+        class="bg-blue-600 hover:bg-blue-700 text-white px-5 py-2.5 rounded-xl font-bold flex items-center gap-2 shadow-lg shadow-blue-200 transition-all active:scale-95"
+      >
+        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+          <path fill-rule="evenodd" d="M10 3a1 1 0 011 1v5h5a1 1 0 110 2h-5v5a1 1 0 11-2 0v-5H4a1 1 0 110-2h5V4a1 1 0 011-1z" clip-rule="evenodd" />
+        </svg>
+        Add Song
+      </button>
+    </div>
+  </header>
+
+  <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+    <table class="w-full text-left" id="songs-table">
+      <thead>
+        <tr class="bg-slate-50/50 border-b border-slate-200 text-slate-400 text-[11px] font-black uppercase tracking-widest">
+          <th class="px-6 py-4">Song Details</th>
+          <th class="px-6 py-4">Language</th>
+          <th class="px-6 py-4 text-center">BPM</th>
+          <th class="px-6 py-4 text-right">Reference</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-slate-100">
+        {songs.map((song: any) => (
+          <tr class="song-row group hover:bg-slate-50/80 transition-colors" data-language={song.language}>
+            <td class="px-6 py-5">
+              <div class="font-bold text-slate-800 group-hover:text-blue-600 transition-colors">{song.title}</div>
+              <div class="text-xs font-medium text-slate-400">{song.artist || 'Unknown Artist'}</div>
+            </td>
+            <td class="px-6 py-5">
+              <span class={`text-[10px] font-black uppercase px-2.5 py-1 rounded-md tracking-tight ${
+                song.language === 'Spanish' ? 'bg-amber-50 text-amber-600 border border-amber-100' : 
+                song.language === 'English' ? 'bg-blue-50 text-blue-600 border border-blue-100' : 
+                'bg-purple-50 text-purple-600 border border-purple-100'
+              }`}>
+                {song.language}
+              </span>
+            </td>
+            <td class="px-6 py-5 text-center">
+              <span class="font-mono text-sm font-bold text-slate-400">{song.bpm || '--'}</span>
+            </td>
+            <td class="px-6 py-5 text-right">
+              {song.firestore_id && (
+                <span class="text-[9px] font-black bg-slate-100 text-slate-500 px-2 py-1 rounded border border-slate-200 uppercase tracking-tighter">Firestore</span>
+              )}
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+
+  <dialog id="add-song-modal" class="rounded-2xl shadow-2xl border-none p-0 backdrop:backdrop-blur-sm w-full max-w-md">
+    <div class="p-8">
+      <div class="flex justify-between items-center mb-6">
+        <h2 class="text-2xl font-black text-slate-900">New Song</h2>
+        <button id="close-modal" class="text-slate-400 hover:text-slate-600">
+          <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+      
+      <form id="add-song-form" class="space-y-4">
+        <div>
+          <label class="block text-xs font-black uppercase text-slate-400 mb-1">Title</label>
+          <input name="title" required class="w-full border border-slate-200 p-3 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none font-medium" placeholder="Oceans (Where Feet May Fail)" />
+        </div>
+        <div>
+          <label class="block text-xs font-black uppercase text-slate-400 mb-1">Artist</label>
+          <input name="artist" class="w-full border border-slate-200 p-3 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none font-medium" placeholder="Hillsong United" />
+        </div>
+        <div class="grid grid-cols-2 gap-4">
+          <div>
+            <label class="block text-xs font-black uppercase text-slate-400 mb-1">BPM</label>
+            <input name="bpm" type="number" class="w-full border border-slate-200 p-3 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none font-medium" placeholder="64" />
+          </div>
+          <div>
+            <label class="block text-xs font-black uppercase text-slate-400 mb-1">Language</label>
+            <select name="language" class="w-full border border-slate-200 p-3 rounded-xl bg-white outline-none font-medium">
+              <option value="English">English</option>
+              <option value="Spanish">Spanish</option>
+              <option value="Bilingual">Bilingual</option>
+            </select>
+          </div>
+        </div>
+        <button type="submit" class="w-full bg-blue-600 text-white py-4 rounded-xl font-black text-lg shadow-lg shadow-blue-100 hover:bg-blue-700 transition-all mt-4">
+          Save Song
+        </button>
+      </form>
+    </div>
+  </dialog>
 </Layout>
+
+<script>
+  import { actions } from 'astro:actions';
+
+  // --- MODAL LOGIC ---
+  const modal = document.getElementById('add-song-modal') as HTMLDialogElement;
+  const openBtn = document.getElementById('open-modal');
+  const closeBtn = document.getElementById('close-modal');
+  const form = document.getElementById('add-song-form') as HTMLFormElement;
+
+  openBtn?.addEventListener('click', () => modal.showModal());
+  closeBtn?.addEventListener('click', () => modal.close());
+  
+  // Close modal if clicking backdrop
+  modal.addEventListener('click', (e) => {
+    if (e.target === modal) modal.close();
+  });
+
+  form?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const formData = new FormData(form);
+    const { error } = await actions.addSong({
+      title: formData.get('title') as string,
+      artist: (formData.get('artist') as string) || null,
+      bpm: formData.get('bpm') ? Number(formData.get('bpm')) : null,
+      language: formData.get('language') as string,
+    });
+
+    if (error) alert(error.message);
+    else window.location.reload();
+  });
+
+  // --- LANGUAGE FILTER LOGIC ---
+  const filterButtons = document.querySelectorAll('#lang-filter button');
+  const rows = document.querySelectorAll('.song-row');
+
+  filterButtons.forEach(btn => {
+    btn.addEventListener('click', () => {
+      const lang = btn.getAttribute('data-lang');
+      
+      // Update UI
+      filterButtons.forEach(b => b.classList.remove('bg-slate-900', 'text-white'));
+      filterButtons.forEach(b => b.classList.add('text-slate-500'));
+      btn.classList.add('bg-slate-900', 'text-white');
+      btn.classList.remove('text-slate-500');
+
+      // Filter rows
+      rows.forEach(row => {
+        const rowLang = row.getAttribute('data-language');
+        if (lang === 'All' || rowLang === lang) {
+          (row as HTMLElement).style.display = 'table-row';
+        } else {
+          (row as HTMLElement).style.display = 'none';
+        }
+      });
+    });
+  });
+</script>
