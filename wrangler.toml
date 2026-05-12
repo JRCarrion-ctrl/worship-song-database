@@ -6,7 +6,7 @@ pages_build_output_dir = "./dist"
 
 [[kv_namespaces]]
 binding = "SESSION"
-id = "<your-kv-namespace-id>"
+id = "db8e96564945404c8bba8d9a713765c9"
 
 [images]
 binding = "IMAGES"
