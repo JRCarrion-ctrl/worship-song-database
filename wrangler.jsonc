@@ -3,16 +3,12 @@
   "compatibility_flags": ["global_fetch_strictly_public", "nodejs_compat"],
   "name": "molecular-main",
   "main": "@astrojs/cloudflare/entrypoints/server",
-  "pages_build_output_dir": "dist",
   "assets": {
-    "directory": "./dist",
-    "binding": "ASSETS"
+    "directory": "./dist/client"   // ← corrected path, no binding name
   },
   "kv_namespaces": [
     { "binding": "SESSION", "id": "db8e96564945404c8bba8d9a713765c9" }
   ],
-  "images": {
-    "binding": "IMAGES"
-  },
+  "images": { "binding": "IMAGES" },
   "observability": { "enabled": true }
 }
