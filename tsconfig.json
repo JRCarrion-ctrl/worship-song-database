@@ -1,5 +1,11 @@
 {
   "extends": "astro/tsconfigs/strict",
+  "compilerOptions": {
+    "moduleResolution": "Bundler",
+    "types": ["auth-astro"],
+    "allowJs": true,
+    "checkJs": true
+  },
   "include": [
     ".astro/types.d.ts",
     "**/*",

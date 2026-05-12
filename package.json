@@ -24,6 +24,7 @@
     "wrangler": "^4.90.1"
   },
   "devDependencies": {
+    "@types/node": "^25.7.0",
     "@types/sortablejs": "^1.15.9"
   },
   "overrides": {
