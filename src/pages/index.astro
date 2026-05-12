@@ -1,32 +1,68 @@
 ---
 // src/pages/index.astro
 import Layout from '../layouts/Layout.astro';
-import { actions } from 'astro:actions';
+import { getSession } from 'auth-astro/server';
+
+const session = await getSession(Astro.request);
+if (!session) return Astro.redirect('/api/auth/signin');
+
+const isAdmin = (session.user as any)?.roles?.includes('worship_edit');
+
+interface Song {
+  id: string;
+  title: string;
+  firestore_id?: string;
+  artist?: string;
+  language?: string;
+  last_played?: string;
+  original_key?: string;
+  time_signature?: string;
+  bpm?: number;
+  ccli_number?: string;
+  spotify?: string;
+  youtube?: string;
+  apple_music?: string;
+}
 
 const query = `
   query GetSongs {
     worship_songs_library(order_by: {title: asc}) {
       id
       title
-      artist
-      bpm
-      language
       firestore_id
+      artist
+      language
+      last_played
+      original_key
+      time_signature
+      bpm
+      ccli_number
+      spotify
+      youtube
+      apple_music
     }
   }
 `;
 
-const response = await fetch(import.meta.env.HASURA_ENDPOINT, {
-  method: 'POST',
-  headers: {
-    'Content-Type': 'application/json',
-    'x-hasura-admin-secret': import.meta.env.HASURA_ADMIN_SECRET,
-  },
-  body: JSON.stringify({ query }),
-});
+let songs: Song[] = [];
 
-const json = await response.json();
-const songs = json.data?.worship_songs_library || [];
+try {
+  const response = await fetch(import.meta.env.HASURA_ENDPOINT, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-hasura-admin-secret': import.meta.env.HASURA_ADMIN_SECRET,
+    },
+    body: JSON.stringify({ query }),
+  });
+
+  if (!response.ok) throw new Error('Network response was not ok');
+  
+  const json = await response.json();
+  songs = json.data?.worship_songs_library || [];
+} catch (error) {
+  console.error("Failed to fetch songs from Hasura:", error);
+}
 ---
 
 <Layout title="Song Library | CCF Worship">
@@ -44,15 +80,17 @@ const songs = json.data?.worship_songs_library || [];
         <button data-lang="Spanish" class="px-4 py-1.5 rounded-lg text-xs font-bold transition-all text-slate-500 hover:text-slate-700">Spanish</button>
       </div>
 
-      <button 
-        id="open-modal"
-        class="bg-blue-600 hover:bg-blue-700 text-white px-5 py-2.5 rounded-xl font-bold flex items-center gap-2 shadow-lg shadow-blue-200 transition-all active:scale-95"
-      >
-        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
-          <path fill-rule="evenodd" d="M10 3a1 1 0 011 1v5h5a1 1 0 110 2h-5v5a1 1 0 11-2 0v-5H4a1 1 0 110-2h5V4a1 1 0 011-1z" clip-rule="evenodd" />
-        </svg>
-        Add Song
-      </button>
+      {isAdmin && (
+         <button 
+          id="open-modal"
+          class="bg-blue-600 hover:bg-blue-700 text-white px-5 py-2.5 rounded-xl font-bold flex items-center gap-2 shadow-lg shadow-blue-200 transition-all active:scale-95"
+        >
+          <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+            <path fill-rule="evenodd" d="M10 3a1 1 0 011 1v5h5a1 1 0 110 2h-5v5a1 1 0 11-2 0v-5H4a1 1 0 110-2h5V4a1 1 0 011-1z" clip-rule="evenodd" />
+          </svg>
+          Add Song
+        </button>
+      )}
     </div>
   </header>
 
@@ -61,17 +99,28 @@ const songs = json.data?.worship_songs_library || [];
       <thead>
         <tr class="bg-slate-50/50 border-b border-slate-200 text-slate-400 text-[11px] font-black uppercase tracking-widest">
           <th class="px-6 py-4">Song Details</th>
+          <th class="px-6 py-4">Musical Profile</th>
           <th class="px-6 py-4">Language</th>
-          <th class="px-6 py-4 text-center">BPM</th>
-          <th class="px-6 py-4 text-right">Reference</th>
+          <th class="px-6 py-4 text-right">Links / Ref</th>
+          <th class="px-6 py-4 text-right"></th> <!-- Actions Column -->
         </tr>
       </thead>
       <tbody class="divide-y divide-slate-100">
-        {songs.map((song: any) => (
+        {songs.map((song) => (
           <tr class="song-row group hover:bg-slate-50/80 transition-colors" data-language={song.language}>
             <td class="px-6 py-5">
               <div class="font-bold text-slate-800 group-hover:text-blue-600 transition-colors">{song.title}</div>
-              <div class="text-xs font-medium text-slate-400">{song.artist || 'Unknown Artist'}</div>
+              <div class="text-xs font-medium text-slate-400 flex items-center gap-2">
+                {song.artist || 'Unknown Artist'}
+                {song.ccli_number && <span class="text-[10px] bg-slate-100 px-1.5 py-0.5 rounded text-slate-400">CCLI: {song.ccli_number}</span>}
+              </div>
+            </td>
+            <td class="px-6 py-5">
+              <div class="flex items-center gap-2">
+                {song.original_key && <span class="font-bold text-slate-700 bg-slate-100 px-2 py-0.5 rounded text-xs">{song.original_key}</span>}
+                {song.bpm && <span class="font-mono text-xs text-slate-500">{song.bpm} BPM</span>}
+                {song.time_signature && <span class="text-xs text-slate-400">({song.time_signature})</span>}
+              </div>
             </td>
             <td class="px-6 py-5">
               <span class={`text-[10px] font-black uppercase px-2.5 py-1 rounded-md tracking-tight ${
@@ -79,16 +128,56 @@ const songs = json.data?.worship_songs_library || [];
                 song.language === 'English' ? 'bg-blue-50 text-blue-600 border border-blue-100' : 
                 'bg-purple-50 text-purple-600 border border-purple-100'
               }`}>
-                {song.language}
+                {song.language || 'Unknown'}
               </span>
             </td>
-            <td class="px-6 py-5 text-center">
-              <span class="font-mono text-sm font-bold text-slate-400">{song.bpm || '--'}</span>
+            <td class="px-6 py-5 text-right flex flex-col items-end gap-1">
+              <div class="flex gap-2">
+                {song.spotify && <a href={song.spotify} target="_blank" class="text-[10px] font-bold text-green-600 hover:underline">Spotify</a>}
+                {song.youtube && <a href={song.youtube} target="_blank" class="text-[10px] font-bold text-red-600 hover:underline">YouTube</a>}
+                {song.apple_music && <a href={song.apple_music} target="_blank" class="text-[10px] font-bold text-pink-600 hover:underline">Apple</a>}
+              </div>
+              {song.firestore_id && (
+                <span class="text-[9px] font-black bg-slate-100 text-slate-500 px-2 py-0.5 rounded border border-slate-200 uppercase tracking-tighter">FS Sync</span>
+              )}
             </td>
             <td class="px-6 py-5 text-right">
-              {song.firestore_id && (
-                <span class="text-[9px] font-black bg-slate-100 text-slate-500 px-2 py-1 rounded border border-slate-200 uppercase tracking-tighter">Firestore</span>
-              )}
+              <!-- Edit & Delete Buttons (Visible on row hover) -->
+              <div class="flex items-center justify-end gap-3 opacity-0 group-hover:opacity-100 transition-opacity">
+                {isAdmin && (
+                  <button 
+                    class="edit-btn text-slate-400 hover:text-blue-600 transition-colors"
+                    data-id={song.id}
+                    data-title={song.title}
+                    data-artist={song.artist}
+                    data-bpm={song.bpm}
+                    data-language={song.language}
+                    data-original_key={song.original_key}
+                    data-time_signature={song.time_signature}
+                    data-ccli_number={song.ccli_number}
+                    data-spotify={song.spotify}
+                    data-youtube={song.youtube}
+                    data-apple_music={song.apple_music}
+                    data-last_played={song.last_played}
+                    title="Edit Song"
+                  >
+                     <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+                      <path d="M13.586 3.586a2 2 0 112.828 2.828l-.793.793-2.828-2.828.793-.793zM11.379 5.793L3 14.172V17h2.828l8.38-8.379-2.83-2.828z" />
+                    </svg>
+                  </button>
+                )}
+                {isAdmin && (
+                  <button 
+                    class="delete-btn text-slate-400 hover:text-red-600 transition-colors"
+                    data-id={song.id}
+                    title="Delete Song"
+                  >
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+                      <path fill-rule="evenodd" d="M9 2a1 1 0 00-.894.553L7.382 4H4a1 1 0 000 2v10a2 2 0 002 2h8a2 2 0 002-2V6a1 1 0 100-2h-3.382l-.724-1.447A1 1 0 0011 2H9zM7 8a1 1 0 012 0v6a1 1 0 11-2 0V8zm5-1a1 1 0 00-1 1v6a1 1 0 102 0V8a1 1 0 00-1-1z" clip-rule="evenodd" />
+                    </svg>
+                  </button>
+                )}
+              </div>
             </td>
           </tr>
         ))}
@@ -96,10 +185,10 @@ const songs = json.data?.worship_songs_library || [];
     </table>
   </div>
 
-  <dialog id="add-song-modal" class="rounded-2xl shadow-2xl border-none p-0 backdrop:backdrop-blur-sm w-full max-w-md">
+  <dialog id="song-modal" class="rounded-2xl shadow-2xl border-none p-0 backdrop:backdrop-blur-sm w-full max-w-2xl">
     <div class="p-8">
       <div class="flex justify-between items-center mb-6">
-        <h2 class="text-2xl font-black text-slate-900">New Song</h2>
+        <h2 id="modal-title" class="text-2xl font-black text-slate-900">New Song</h2>
         <button id="close-modal" class="text-slate-400 hover:text-slate-600">
           <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
@@ -107,30 +196,82 @@ const songs = json.data?.worship_songs_library || [];
         </button>
       </div>
       
-      <form id="add-song-form" class="space-y-4">
-        <div>
-          <label class="block text-xs font-black uppercase text-slate-400 mb-1">Title</label>
-          <input name="title" required class="w-full border border-slate-200 p-3 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none font-medium" placeholder="Oceans (Where Feet May Fail)" />
-        </div>
-        <div>
-          <label class="block text-xs font-black uppercase text-slate-400 mb-1">Artist</label>
-          <input name="artist" class="w-full border border-slate-200 p-3 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none font-medium" placeholder="Hillsong United" />
-        </div>
-        <div class="grid grid-cols-2 gap-4">
+      <form id="song-form" class="space-y-6">
+        <!-- Hidden input to track if we are Updating or Creating -->
+        <input type="hidden" name="id" id="song-id-input" />
+
+        <!-- Basic Info Section -->
+        <div class="space-y-4">
+          <h3 class="text-sm font-bold text-slate-900 border-b pb-2">Basic Info</h3>
           <div>
-            <label class="block text-xs font-black uppercase text-slate-400 mb-1">BPM</label>
-            <input name="bpm" type="number" class="w-full border border-slate-200 p-3 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none font-medium" placeholder="64" />
+            <label class="block text-xs font-black uppercase text-slate-400 mb-1">Title</label>
+            <input name="title" required class="w-full border border-slate-200 p-3 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none font-medium" placeholder="Oceans (Where Feet May Fail)" />
           </div>
-          <div>
-            <label class="block text-xs font-black uppercase text-slate-400 mb-1">Language</label>
-            <select name="language" class="w-full border border-slate-200 p-3 rounded-xl bg-white outline-none font-medium">
-              <option value="English">English</option>
-              <option value="Spanish">Spanish</option>
-              <option value="Bilingual">Bilingual</option>
-            </select>
+          <div class="grid grid-cols-2 gap-4">
+            <div>
+              <label class="block text-xs font-black uppercase text-slate-400 mb-1">Artist</label>
+              <input name="artist" class="w-full border border-slate-200 p-3 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none font-medium" placeholder="Hillsong United" />
+            </div>
+            <div>
+              <label class="block text-xs font-black uppercase text-slate-400 mb-1">CCLI Number</label>
+              <input name="ccli_number" class="w-full border border-slate-200 p-3 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none font-medium" placeholder="6428767" />
+            </div>
           </div>
         </div>
-        <button type="submit" class="w-full bg-blue-600 text-white py-4 rounded-xl font-black text-lg shadow-lg shadow-blue-100 hover:bg-blue-700 transition-all mt-4">
+
+        <!-- Musical Profile Section -->
+        <div class="space-y-4">
+          <h3 class="text-sm font-bold text-slate-900 border-b pb-2">Musical Profile</h3>
+          <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+            <div>
+              <label class="block text-xs font-black uppercase text-slate-400 mb-1">Orig. Key</label>
+              <input name="original_key" class="w-full border border-slate-200 p-3 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none font-medium" placeholder="D" />
+            </div>
+            <div>
+              <label class="block text-xs font-black uppercase text-slate-400 mb-1">BPM</label>
+              <input name="bpm" type="number" step="0.1" class="w-full border border-slate-200 p-3 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none font-medium" placeholder="64" />
+            </div>
+            <div>
+              <label class="block text-xs font-black uppercase text-slate-400 mb-1">Time Sig.</label>
+              <input name="time_signature" class="w-full border border-slate-200 p-3 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none font-medium" placeholder="4/4" />
+            </div>
+            <div>
+              <label class="block text-xs font-black uppercase text-slate-400 mb-1">Language</label>
+              <select name="language" class="w-full border border-slate-200 p-3 rounded-xl bg-white outline-none font-medium">
+                <option value="English">English</option>
+                <option value="Spanish">Spanish</option>
+                <option value="Bilingual">Bilingual</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <!-- Links Section -->
+        <div class="space-y-4">
+          <h3 class="text-sm font-bold text-slate-900 border-b pb-2">Streaming Links</h3>
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div>
+              <label class="block text-xs font-black uppercase text-slate-400 mb-1">Spotify URL</label>
+              <input name="spotify" type="url" class="w-full border border-slate-200 p-3 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none font-medium text-sm" placeholder="https://open.spotify.com/..." />
+            </div>
+            <div>
+              <label class="block text-xs font-black uppercase text-slate-400 mb-1">YouTube URL</label>
+              <input name="youtube" type="url" class="w-full border border-slate-200 p-3 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none font-medium text-sm" placeholder="https://youtube.com/..." />
+            </div>
+            <div>
+              <label class="block text-xs font-black uppercase text-slate-400 mb-1">Apple Music URL</label>
+              <input name="apple_music" type="url" class="w-full border border-slate-200 p-3 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none font-medium text-sm" placeholder="https://music.apple.com/..." />
+            </div>
+          </div>
+        </div>
+
+        <!-- Meta Section -->
+        <div class="pt-2">
+           <label class="block text-xs font-black uppercase text-slate-400 mb-1">Last Played</label>
+           <input name="last_played" type="date" class="w-full md:w-1/3 border border-slate-200 p-3 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none font-medium text-sm" />
+        </div>
+
+        <button type="submit" id="submit-btn" class="w-full bg-blue-600 text-white py-4 rounded-xl font-black text-lg shadow-lg shadow-blue-100 hover:bg-blue-700 transition-all mt-6">
           Save Song
         </button>
       </form>
@@ -142,31 +283,116 @@ const songs = json.data?.worship_songs_library || [];
   import { actions } from 'astro:actions';
 
   // --- MODAL LOGIC ---
-  const modal = document.getElementById('add-song-modal') as HTMLDialogElement;
+  const modal = document.getElementById('song-modal') as HTMLDialogElement;
+  const modalTitle = document.getElementById('modal-title') as HTMLHeadingElement;
   const openBtn = document.getElementById('open-modal');
   const closeBtn = document.getElementById('close-modal');
-  const form = document.getElementById('add-song-form') as HTMLFormElement;
+  const form = document.getElementById('song-form') as HTMLFormElement;
+  const submitBtn = document.getElementById('submit-btn') as HTMLButtonElement;
+  const idInput = document.getElementById('song-id-input') as HTMLInputElement;
 
-  openBtn?.addEventListener('click', () => modal.showModal());
+  // Open for ADDING
+  openBtn?.addEventListener('click', () => {
+    form.reset();
+    idInput.value = ''; // Clear ID so we know it's a creation
+    modalTitle.innerText = 'New Song';
+    modal.showModal();
+  });
+
+  // Open for EDITING
+  const editButtons = document.querySelectorAll('.edit-btn');
+  editButtons.forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      const target = e.currentTarget as HTMLButtonElement;
+      const data = target.dataset;
+      
+      form.reset();
+      idInput.value = data.id || '';
+      modalTitle.innerText = 'Edit Song';
+
+      // Populate fields safely
+      (form.elements.namedItem('title') as HTMLInputElement).value = data.title || '';
+      (form.elements.namedItem('artist') as HTMLInputElement).value = data.artist === 'null' ? '' : (data.artist || '');
+      (form.elements.namedItem('bpm') as HTMLInputElement).value = data.bpm === 'null' ? '' : (data.bpm || '');
+      (form.elements.namedItem('language') as HTMLSelectElement).value = data.language || 'English';
+      (form.elements.namedItem('original_key') as HTMLInputElement).value = data.original_key === 'null' ? '' : (data.original_key || '');
+      (form.elements.namedItem('time_signature') as HTMLInputElement).value = data.time_signature === 'null' ? '' : (data.time_signature || '');
+      (form.elements.namedItem('ccli_number') as HTMLInputElement).value = data.ccli_number === 'null' ? '' : (data.ccli_number || '');
+      (form.elements.namedItem('spotify') as HTMLInputElement).value = data.spotify === 'null' ? '' : (data.spotify || '');
+      (form.elements.namedItem('youtube') as HTMLInputElement).value = data.youtube === 'null' ? '' : (data.youtube || '');
+      (form.elements.namedItem('apple_music') as HTMLInputElement).value = data.apple_music === 'null' ? '' : (data.apple_music || '');
+      (form.elements.namedItem('last_played') as HTMLInputElement).value = data.last_played === 'null' ? '' : (data.last_played || '');
+
+      modal.showModal();
+    });
+  });
+
+  // Handle DELETING
+  const deleteButtons = document.querySelectorAll('.delete-btn');
+  deleteButtons.forEach(btn => {
+    btn.addEventListener('click', async (e) => {
+      const target = e.currentTarget as HTMLButtonElement;
+      const id = target.dataset.id;
+      
+      if (id && confirm('Are you sure you want to delete this song? This action cannot be undone.')) {
+        target.classList.add('animate-pulse'); // Visual feedback
+        const { error } = await actions.deleteSong({ id });
+        if (error) alert(error.message);
+        else window.location.reload();
+      }
+    });
+  });
+
+  // Close modal logic
   closeBtn?.addEventListener('click', () => modal.close());
-  
-  // Close modal if clicking backdrop
   modal.addEventListener('click', (e) => {
     if (e.target === modal) modal.close();
   });
 
+  // Form Submit (Handles both ADD and UPDATE)
   form?.addEventListener('submit', async (e) => {
     e.preventDefault();
+    
+    const originalText = submitBtn.innerText;
+    submitBtn.innerText = 'Saving...';
+    submitBtn.disabled = true;
+    submitBtn.classList.add('opacity-75', 'cursor-not-allowed');
+
     const formData = new FormData(form);
-    const { error } = await actions.addSong({
+    const songId = idInput.value;
+    
+    const payload = {
       title: formData.get('title') as string,
       artist: (formData.get('artist') as string) || null,
       bpm: formData.get('bpm') ? Number(formData.get('bpm')) : null,
-      language: formData.get('language') as string,
-    });
+      language: (formData.get('language') as string) || null,
+      original_key: (formData.get('original_key') as string) || null,
+      time_signature: (formData.get('time_signature') as string) || null,
+      ccli_number: (formData.get('ccli_number') as string) || null,
+      spotify: (formData.get('spotify') as string) || null,
+      youtube: (formData.get('youtube') as string) || null,
+      apple_music: (formData.get('apple_music') as string) || null,
+      last_played: (formData.get('last_played') as string) || null,
+    };
 
-    if (error) alert(error.message);
-    else window.location.reload();
+    // If we have an ID, we update. Otherwise, we add.
+    let errorObj;
+    if (songId) {
+      const { error } = await actions.updateSong({ id: songId, ...payload });
+      errorObj = error;
+    } else {
+      const { error } = await actions.addSong(payload);
+      errorObj = error;
+    }
+
+    if (errorObj) {
+      alert(errorObj.message);
+      submitBtn.innerText = originalText;
+      submitBtn.disabled = false;
+      submitBtn.classList.remove('opacity-75', 'cursor-not-allowed');
+    } else {
+      window.location.reload();
+    }
   });
 
   // --- LANGUAGE FILTER LOGIC ---
@@ -177,13 +403,11 @@ const songs = json.data?.worship_songs_library || [];
     btn.addEventListener('click', () => {
       const lang = btn.getAttribute('data-lang');
       
-      // Update UI
       filterButtons.forEach(b => b.classList.remove('bg-slate-900', 'text-white'));
       filterButtons.forEach(b => b.classList.add('text-slate-500'));
       btn.classList.add('bg-slate-900', 'text-white');
       btn.classList.remove('text-slate-500');
 
-      // Filter rows
       rows.forEach(row => {
         const rowLang = row.getAttribute('data-language');
         if (lang === 'All' || rowLang === lang) {

@@ -5,6 +5,10 @@ import tailwindcss from '@tailwindcss/vite';
 
 import node from '@astrojs/node';
 
+import auth from 'auth-astro';
+
+import cloudflare from '@astrojs/cloudflare';
+
 // https://astro.build/config
 export default defineConfig({
   vite: {
@@ -13,7 +17,7 @@ export default defineConfig({
 
   output: 'server',
 
-  adapter: node({
-    mode: 'standalone'
-  })
+  adapter: cloudflare(),
+
+  integrations: [auth()]
 });
