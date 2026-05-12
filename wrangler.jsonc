@@ -3,6 +3,7 @@
   "compatibility_flags": ["global_fetch_strictly_public", "nodejs_compat"],
   "name": "molecular-main",
   "main": "@astrojs/cloudflare/entrypoints/server",
+  "pages_build_output_dir": "dist",
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS"
