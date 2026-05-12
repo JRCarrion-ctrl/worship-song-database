@@ -1,0 +1,12 @@
+# wrangler.toml
+name = "molecular-main"
+compatibility_date = "2026-05-12"
+compatibility_flags = ["global_fetch_strictly_public", "nodejs_compat"]
+pages_build_output_dir = "./dist"
+
+[[kv_namespaces]]
+binding = "SESSION"
+id = "<your-kv-namespace-id>"
+
+[images]
+binding = "IMAGES"
