@@ -22,6 +22,7 @@ interface Song {
   spotify?: string;
   youtube?: string;
   apple_music?: string;
+  lifetime_plays?: number; // Placeholder for future Hasura aggregate
 }
 
 const query = `
@@ -40,6 +41,12 @@ const query = `
       spotify
       youtube
       apple_music
+      
+      worship_setlist_items_aggregate {
+        aggregate {
+          count
+        }
+      }
     }
   }
 `;
@@ -59,10 +66,40 @@ try {
   if (!response.ok) throw new Error('Network response was not ok');
   
   const json = await response.json();
-  songs = json.data?.worship_songs_library || [];
+  
+  // Map the nested Hasura aggregate count to your flat Song interface
+  const rawSongs = json.data?.worship_songs_library || [];
+  songs = rawSongs.map((song: any) => ({
+    ...song,
+    lifetime_plays: song.worship_setlist_items_aggregate?.aggregate?.count || 0
+  }));
+
 } catch (error) {
   console.error("Failed to fetch songs from Hasura:", error);
 }
+
+// Helper functions for the Last Played Heat Map
+const calculateDaysAgo = (dateString?: string) => {
+  if (!dateString) return null;
+  const playDate = new Date(dateString + 'T00:00:00');
+  const today = new Date();
+  const diffTime = today.getTime() - playDate.getTime();
+  return Math.floor(diffTime / (1000 * 60 * 60 * 24));
+};
+
+const getHeatmapStyles = (daysAgo: number | null) => {
+  if (daysAgo === null) return 'bg-slate-100 text-slate-400 border border-slate-200'; // Never played
+  if (daysAgo <= 14) return 'bg-red-50 text-red-600 border border-red-100'; // Played within 2 weeks
+  if (daysAgo <= 35) return 'bg-amber-50 text-amber-600 border border-amber-100'; // Played within 5 weeks
+  return 'bg-emerald-50 text-emerald-600 border border-emerald-100'; // Safe to play (> 5 weeks)
+};
+
+const getDaysText = (daysAgo: number | null) => {
+  if (daysAgo === null) return 'NEVER PLAYED';
+  if (daysAgo === 0) return 'TODAY';
+  if (daysAgo === 1) return 'YESTERDAY';
+  return `${daysAgo} DAYS AGO`;
+};
 ---
 
 <Layout title="Song Library | CCF Worship">
@@ -73,8 +110,35 @@ try {
       <p class="text-slate-500 font-medium">Manage and organize your worship repertoire</p>
     </div>
 
-    <div class="flex items-center gap-3">
-      <div class="bg-white p-1 rounded-xl border border-slate-200 flex shadow-sm" id="lang-filter">
+    <div class="flex flex-col sm:flex-row items-center gap-3 w-full md:w-auto">
+      <div class="relative w-full sm:w-64">
+        <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+        </svg>
+        <input 
+          type="text" 
+          id="search-bar" 
+          placeholder="Search songs or artists..." 
+          class="w-full pl-9 pr-4 py-2 rounded-xl border border-slate-200 text-sm focus:ring-2 focus:ring-blue-500 outline-none shadow-sm"
+        />
+      </div>
+
+      <select 
+        id="sort-filter" 
+        class="px-4 py-2 rounded-xl border border-slate-200 text-sm font-bold text-slate-500 bg-white hover:text-slate-700 focus:ring-2 focus:ring-blue-500 outline-none shadow-sm cursor-pointer transition-all appearance-none"
+      >
+        <option value="title-asc">Title (A-Z)</option>
+        <option value="title-desc">Title (Z-A)</option>
+        <option value="artist-asc">Artist (A-Z)</option>
+        <option value="artist-desc">Artist (Z-A)</option>
+        <option value="recent-desc">Recently Played</option>
+        <option value="recent-asc">Least Recently Played</option>
+        <option value="plays-desc">Most Played</option>
+        <option value="bpm-desc">Fastest (BPM)</option>
+        <option value="bpm-asc">Slowest (BPM)</option>
+      </select>
+
+      <div class="bg-white p-1 rounded-xl border border-slate-200 flex shadow-sm w-full sm:w-auto justify-between" id="lang-filter">
         <button data-lang="All" class="px-4 py-1.5 rounded-lg text-xs font-bold transition-all bg-slate-900 text-white">All</button>
         <button data-lang="English" class="px-4 py-1.5 rounded-lg text-xs font-bold transition-all text-slate-500 hover:text-slate-700">English</button>
         <button data-lang="Spanish" class="px-4 py-1.5 rounded-lg text-xs font-bold transition-all text-slate-500 hover:text-slate-700">Spanish</button>
@@ -83,7 +147,7 @@ try {
       {isAdmin && (
          <button 
           id="open-modal"
-          class="bg-blue-600 hover:bg-blue-700 text-white px-5 py-2.5 rounded-xl font-bold flex items-center gap-2 shadow-lg shadow-blue-200 transition-all active:scale-95"
+          class="bg-blue-600 hover:bg-blue-700 text-white px-5 py-2.5 rounded-xl font-bold flex items-center justify-center gap-2 shadow-lg shadow-blue-200 transition-all active:scale-95 w-full sm:w-auto"
         >
           <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
             <path fill-rule="evenodd" d="M10 3a1 1 0 011 1v5h5a1 1 0 110 2h-5v5a1 1 0 11-2 0v-5H4a1 1 0 110-2h5V4a1 1 0 011-1z" clip-rule="evenodd" />
@@ -94,23 +158,32 @@ try {
     </div>
   </header>
 
-  <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
-    <table class="w-full text-left" id="songs-table">
+  <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-x-auto">
+    <table class="w-full text-left min-w-200" id="songs-table">
       <thead>
         <tr class="bg-slate-50/50 border-b border-slate-200 text-slate-400 text-[11px] font-black uppercase tracking-widest">
           <th class="px-6 py-4">Song Details</th>
           <th class="px-6 py-4">Musical Profile</th>
-          <th class="px-6 py-4">Language</th>
+          <th class="px-6 py-4">Status & History</th>
           <th class="px-6 py-4 text-right">Links / Ref</th>
-          <th class="px-6 py-4 text-right"></th> <!-- Actions Column -->
-        </tr>
+          <th class="px-6 py-4 text-right"></th> </tr>
       </thead>
       <tbody class="divide-y divide-slate-100">
-        {songs.map((song) => (
-          <tr class="song-row group hover:bg-slate-50/80 transition-colors" data-language={song.language}>
+        {songs.map((song) => {
+          const daysAgo = calculateDaysAgo(song.last_played);
+          return (
+          <tr 
+            class="song-row group hover:bg-slate-50/80 transition-colors" 
+            data-language={song.language}
+            data-title={song.title.toLowerCase()}
+            data-artist={song.artist?.toLowerCase() || ''}
+            data-bpm={song.bpm || 0}
+            data-plays={song.lifetime_plays || 0}
+            data-date={song.last_played || '1970-01-01'}
+          >
             <td class="px-6 py-5">
               <div class="font-bold text-slate-800 group-hover:text-blue-600 transition-colors">{song.title}</div>
-              <div class="text-xs font-medium text-slate-400 flex items-center gap-2">
+              <div class="text-xs font-medium text-slate-400 flex items-center gap-2 mt-0.5">
                 {song.artist || 'Unknown Artist'}
                 {song.ccli_number && <span class="text-[10px] bg-slate-100 px-1.5 py-0.5 rounded text-slate-400">CCLI: {song.ccli_number}</span>}
               </div>
@@ -121,57 +194,48 @@ try {
                 {song.bpm && <span class="font-mono text-xs text-slate-500">{song.bpm} BPM</span>}
                 {song.time_signature && <span class="text-xs text-slate-400">({song.time_signature})</span>}
               </div>
+              <div class="mt-1.5">
+                <span class={`inline-block text-[9px] font-black uppercase px-2 py-0.5 rounded-md tracking-tight ${
+                  song.language === 'Spanish' ? 'bg-amber-50 text-amber-600 border border-amber-100' : 
+                  song.language === 'English' ? 'bg-blue-50 text-blue-600 border border-blue-100' : 
+                  'bg-purple-50 text-purple-600 border border-purple-100'
+                }`}>
+                  {song.language || 'Unknown'}
+                </span>
+              </div>
             </td>
+            
+            {/* STATUS & HISTORY COLUMN */}
             <td class="px-6 py-5">
-              <span class={`text-[10px] font-black uppercase px-2.5 py-1 rounded-md tracking-tight ${
-                song.language === 'Spanish' ? 'bg-amber-50 text-amber-600 border border-amber-100' : 
-                song.language === 'English' ? 'bg-blue-50 text-blue-600 border border-blue-100' : 
-                'bg-purple-50 text-purple-600 border border-purple-100'
-              }`}>
-                {song.language || 'Unknown'}
-              </span>
+              <div class="flex flex-col gap-1.5 items-start">
+                <span class={`text-[10px] font-black tracking-tight px-2 py-0.5 rounded ${getHeatmapStyles(daysAgo)}`}>
+                  {getDaysText(daysAgo)}
+                </span>
+                <span class="text-[10px] font-bold text-slate-400 flex items-center gap-1.5">
+                  <svg xmlns="http://www.w3.org/2000/svg" class="h-3 w-3" viewBox="0 0 20 20" fill="currentColor">
+                    <path d="M2 10a8 8 0 018-8v8h8a8 8 0 11-16 0z" />
+                    <path d="M12 2.252A8.014 8.014 0 0117.748 8H12V2.252z" />
+                  </svg>
+                  {song.lifetime_plays || 0} Total Plays
+                </span>
+              </div>
             </td>
-            <td class="px-6 py-5 text-right flex flex-col items-end gap-1">
+
+            <td class="px-6 py-5 text-right flex flex-col items-end gap-1.5">
               <div class="flex items-center gap-3">
                 {song.spotify && (
-                  <a 
-                    href={song.spotify} 
-                    target="_blank" 
-                    rel="noopener noreferrer"
-                    class="text-slate-400 hover:text-[#1DB954] hover:scale-110 active:scale-95 transition-all duration-200" 
-                    title="Open in Spotify"
-                  >
-                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 24 24" fill="currentColor">
-                      <path d="M12 2C6.477 2 2 6.477 2 12s4.477 10 10 10 10-4.477 10-10S17.523 2 12 2zm4.586 14.424c-.18.295-.563.387-.857.207-2.377-1.454-5.37-1.783-8.893-.982-.336.075-.668-.135-.744-.47-.075-.336.135-.668.47-.743 3.856-.88 7.15-.509 9.822 1.13.295.178.387.563.202.858zm1.224-2.72c-.227.367-.707.487-1.074.26-2.72-1.672-6.87-2.157-10.08-1.182-.413.125-.85-.107-.975-.52-.125-.413.107-.85.52-.975 3.678-1.117 8.25-.575 11.35 1.332.366.226.486.707.26 1.085zm.105-2.81c-3.258-1.933-8.644-2.114-11.758-1.17-.5.152-1.025-.133-1.177-.633-.151-.5.132-1.026.633-1.178 3.593-1.091 9.53-.884 13.283 1.344.45.267.6.846.333 1.296-.267.45-.847.6-1.297.333z"/>
-                    </svg>
+                  <a href={song.spotify} target="_blank" rel="noopener noreferrer" class="text-slate-400 hover:text-[#1DB954] hover:scale-110 active:scale-95 transition-all duration-200" title="Open in Spotify">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.477 2 2 6.477 2 12s4.477 10 10 10 10-4.477 10-10S17.523 2 12 2zm4.586 14.424c-.18.295-.563.387-.857.207-2.377-1.454-5.37-1.783-8.893-.982-.336.075-.668-.135-.744-.47-.075-.336.135-.668.47-.743 3.856-.88 7.15-.509 9.822 1.13.295.178.387.563.202.858zm1.224-2.72c-.227.367-.707.487-1.074.26-2.72-1.672-6.87-2.157-10.08-1.182-.413.125-.85-.107-.975-.52-.125-.413.107-.85.52-.975 3.678-1.117 8.25-.575 11.35 1.332.366.226.486.707.26 1.085zm.105-2.81c-3.258-1.933-8.644-2.114-11.758-1.17-.5.152-1.025-.133-1.177-.633-.151-.5.132-1.026.633-1.178 3.593-1.091 9.53-.884 13.283 1.344.45.267.6.846.333 1.296-.267.45-.847.6-1.297.333z"/></svg>
                   </a>
                 )}
-                
                 {song.youtube && (
-                  <a 
-                    href={song.youtube} 
-                    target="_blank" 
-                    rel="noopener noreferrer"
-                    class="text-slate-400 hover:text-[#FF0000] hover:scale-110 active:scale-95 transition-all duration-200" 
-                    title="Open in YouTube"
-                  >
-                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 24 24" fill="currentColor">
-                      <path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"/>
-                    </svg>
+                  <a href={song.youtube} target="_blank" rel="noopener noreferrer" class="text-slate-400 hover:text-[#FF0000] hover:scale-110 active:scale-95 transition-all duration-200" title="Open in YouTube">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 24 24" fill="currentColor"><path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"/></svg>
                   </a>
                 )}
-                
                 {song.apple_music && (
-                  <a 
-                    href={song.apple_music} 
-                    target="_blank" 
-                    rel="noopener noreferrer"
-                    class="text-slate-400 hover:text-[#FA243C] hover:scale-110 active:scale-95 transition-all duration-200" 
-                    title="Open in Apple Music"
-                  >
-                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 24 24" fill="currentColor">
-                      <path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.97 4.17c.66-.81 1.11-1.93.99-3.06-1 .04-2.21.67-2.93 1.49-.62.69-1.16 1.84-1.01 2.96 1.12.09 2.27-.58 2.95-1.39z"/>
-                    </svg>
+                  <a href={song.apple_music} target="_blank" rel="noopener noreferrer" class="text-slate-400 hover:text-[#FA243C] hover:scale-110 active:scale-95 transition-all duration-200" title="Open in Apple Music">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 24 24" fill="currentColor"><path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.97 4.17c.66-.81 1.11-1.93.99-3.06-1 .04-2.21.67-2.93 1.49-.62.69-1.16 1.84-1.01 2.96 1.12.09 2.27-.58 2.95-1.39z"/></svg>
                   </a>
                 )}
               </div>
@@ -179,37 +243,17 @@ try {
                 <span class="text-[9px] font-black bg-slate-100 text-slate-500 px-2 py-0.5 rounded border border-slate-200 uppercase tracking-tighter">FS Sync</span>
               )}
             </td>
-            <td class="px-6 py-5 text-right">
-              <!-- Edit & Delete Buttons (Visible on row hover) -->
+            <td class="px-6 py-5 text-right w-24">
               <div class="flex items-center justify-end gap-3 opacity-0 group-hover:opacity-100 transition-opacity">
                 {isAdmin && (
-                  <button 
-                    class="edit-btn text-slate-400 hover:text-blue-600 transition-colors"
-                    data-id={song.id}
-                    data-title={song.title}
-                    data-artist={song.artist}
-                    data-bpm={song.bpm}
-                    data-language={song.language}
-                    data-original_key={song.original_key}
-                    data-time_signature={song.time_signature}
-                    data-ccli_number={song.ccli_number}
-                    data-spotify={song.spotify}
-                    data-youtube={song.youtube}
-                    data-apple_music={song.apple_music}
-                    data-last_played={song.last_played}
-                    title="Edit Song"
-                  >
+                  <button class="edit-btn text-slate-400 hover:text-blue-600 transition-colors" data-id={song.id} data-title={song.title} data-artist={song.artist} data-bpm={song.bpm} data-language={song.language} data-original_key={song.original_key} data-time_signature={song.time_signature} data-ccli_number={song.ccli_number} data-spotify={song.spotify} data-youtube={song.youtube} data-apple_music={song.apple_music} data-last_played={song.last_played} title="Edit Song">
                      <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
                       <path d="M13.586 3.586a2 2 0 112.828 2.828l-.793.793-2.828-2.828.793-.793zM11.379 5.793L3 14.172V17h2.828l8.38-8.379-2.83-2.828z" />
                     </svg>
                   </button>
                 )}
                 {isAdmin && (
-                  <button 
-                    class="delete-btn text-slate-400 hover:text-red-600 transition-colors"
-                    data-id={song.id}
-                    title="Delete Song"
-                  >
+                  <button class="delete-btn text-slate-400 hover:text-red-600 transition-colors" data-id={song.id} title="Delete Song">
                     <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
                       <path fill-rule="evenodd" d="M9 2a1 1 0 00-.894.553L7.382 4H4a1 1 0 000 2v10a2 2 0 002 2h8a2 2 0 002-2V6a1 1 0 100-2h-3.382l-.724-1.447A1 1 0 0011 2H9zM7 8a1 1 0 012 0v6a1 1 0 11-2 0V8zm5-1a1 1 0 00-1 1v6a1 1 0 102 0V8a1 1 0 00-1-1z" clip-rule="evenodd" />
                     </svg>
@@ -218,7 +262,8 @@ try {
               </div>
             </td>
           </tr>
-        ))}
+          );
+        })}
       </tbody>
     </table>
   </div>
@@ -235,10 +280,8 @@ try {
       </div>
       
       <form id="song-form" class="space-y-6">
-        <!-- Hidden input to track if we are Updating or Creating -->
         <input type="hidden" name="id" id="song-id-input" />
 
-        <!-- Basic Info Section -->
         <div class="space-y-4">
           <h3 class="text-sm font-bold text-slate-900 border-b pb-2">Basic Info</h3>
           <div>
@@ -257,7 +300,6 @@ try {
           </div>
         </div>
 
-        <!-- Musical Profile Section -->
         <div class="space-y-4">
           <h3 class="text-sm font-bold text-slate-900 border-b pb-2">Musical Profile</h3>
           <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
@@ -284,7 +326,6 @@ try {
           </div>
         </div>
 
-        <!-- Links Section -->
         <div class="space-y-4">
           <h3 class="text-sm font-bold text-slate-900 border-b pb-2">Streaming Links</h3>
           <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -303,7 +344,6 @@ try {
           </div>
         </div>
 
-        <!-- Meta Section -->
         <div class="pt-2">
            <label class="block text-xs font-black uppercase text-slate-400 mb-1">Last Played</label>
            <input name="last_played" type="date" class="w-full md:w-1/3 border border-slate-200 p-3 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none font-medium text-sm" />
@@ -320,6 +360,104 @@ try {
 <script>
   import { actions } from 'astro:actions';
 
+  // --- UI ELEMENTS ---
+  const searchInput = document.getElementById('search-bar') as HTMLInputElement;
+  const sortDropdown = document.getElementById('sort-filter') as HTMLSelectElement;
+  const filterButtons = document.querySelectorAll('#lang-filter button');
+  const rows = document.querySelectorAll('.song-row');
+  const tableBody = document.querySelector('tbody') as HTMLTableSectionElement;
+
+  // --- UNIFIED FILTER LOGIC (SEARCH + LANGUAGE) ---
+  function applyFilters() {
+    const searchTerm = searchInput.value.toLowerCase();
+    const activeLangBtn = document.querySelector('#lang-filter button.bg-slate-900');
+    const activeLang = activeLangBtn ? activeLangBtn.getAttribute('data-lang') : 'All';
+
+    rows.forEach(row => {
+      const el = row as HTMLElement;
+      const title = el.getAttribute('data-title') || '';
+      const artist = el.getAttribute('data-artist') || '';
+      const lang = el.getAttribute('data-language');
+
+      const matchesSearch = title.includes(searchTerm) || artist.includes(searchTerm);
+      const matchesLang = activeLang === 'All' || lang === activeLang;
+
+      if (matchesSearch && matchesLang) {
+        el.style.display = 'table-row';
+      } else {
+        el.style.display = 'none';
+      }
+    });
+  }
+
+  // Bind Search Input
+  searchInput?.addEventListener('input', applyFilters);
+
+  // Bind Language Filter Buttons
+  filterButtons.forEach(btn => {
+    btn.addEventListener('click', () => {
+      filterButtons.forEach(b => b.classList.remove('bg-slate-900', 'text-white'));
+      filterButtons.forEach(b => b.classList.add('text-slate-500'));
+      btn.classList.add('bg-slate-900', 'text-white');
+      btn.classList.remove('text-slate-500');
+      applyFilters();
+    });
+  });
+
+  // --- SORTING LOGIC ---
+  function applySort() {
+    // Convert NodeList to an array to use the standard array sort function
+    const rowsArray = Array.from(document.querySelectorAll('.song-row')) as HTMLElement[];
+    const [sortType, direction] = sortDropdown.value.split('-'); 
+
+    rowsArray.sort((a, b) => {
+      let valA, valB;
+
+      // Title Sort
+      if (sortType === 'title') {
+        valA = a.getAttribute('data-title') || '';
+        valB = b.getAttribute('data-title') || '';
+        return direction === 'asc' ? valA.localeCompare(valB) : valB.localeCompare(valA);
+      }
+
+      // Artist Sort
+      if (sortType === 'artist') {
+        valA = a.getAttribute('data-artist') || '';
+        valB = b.getAttribute('data-artist') || '';
+        return direction === 'asc' ? valA.localeCompare(valB) : valB.localeCompare(valA);
+      }
+
+      // BPM Sort
+      if (sortType === 'bpm') {
+        valA = parseFloat(a.getAttribute('data-bpm') || '0');
+        valB = parseFloat(b.getAttribute('data-bpm') || '0');
+        return direction === 'asc' ? valA - valB : valB - valA;
+      }
+
+      // Lifetime Plays Sort
+      if (sortType === 'plays') {
+        valA = parseInt(a.getAttribute('data-plays') || '0', 10);
+        valB = parseInt(b.getAttribute('data-plays') || '0', 10);
+        return direction === 'asc' ? valA - valB : valB - valA;
+      }
+
+      // Last Played Date Sort
+      if (sortType === 'recent') {
+        valA = a.getAttribute('data-date') || '1970-01-01';
+        valB = b.getAttribute('data-date') || '1970-01-01';
+        return direction === 'asc' ? valA.localeCompare(valB) : valB.localeCompare(valA);
+      }
+
+      return 0;
+    });
+
+    // Reattach rows to the table body in the newly sorted order
+    rowsArray.forEach(row => tableBody.appendChild(row));
+  }
+
+  // Bind Sort Dropdown
+  sortDropdown?.addEventListener('change', applySort);
+
   // --- MODAL LOGIC ---
   const modal = document.getElementById('song-modal') as HTMLDialogElement;
   const modalTitle = document.getElementById('modal-title') as HTMLHeadingElement;
@@ -329,18 +467,16 @@ try {
   const submitBtn = document.getElementById('submit-btn') as HTMLButtonElement;
   const idInput = document.getElementById('song-id-input') as HTMLInputElement;
 
-  // Open for ADDING
   openBtn?.addEventListener('click', () => {
     form.reset();
-    idInput.value = ''; // Clear ID so we know it's a creation
+    idInput.value = ''; 
     modalTitle.innerText = 'New Song';
     modal.showModal();
   });
 
-  // Open for EDITING
-  const editButtons = document.querySelectorAll('.edit-btn');
-  editButtons.forEach(btn => {
+  document.querySelectorAll('.edit-btn').forEach(btn => {
     btn.addEventListener('click', (e) => {
+      e.stopPropagation(); 
       const target = e.currentTarget as HTMLButtonElement;
       const data = target.dataset;
       
@@ -348,7 +484,6 @@ try {
       idInput.value = data.id || '';
       modalTitle.innerText = 'Edit Song';
 
-      // Populate fields safely
       (form.elements.namedItem('title') as HTMLInputElement).value = data.title || '';
       (form.elements.namedItem('artist') as HTMLInputElement).value = data.artist === 'null' ? '' : (data.artist || '');
       (form.elements.namedItem('bpm') as HTMLInputElement).value = data.bpm === 'null' ? '' : (data.bpm || '');
@@ -365,15 +500,14 @@ try {
     });
   });
 
-  // Handle DELETING
-  const deleteButtons = document.querySelectorAll('.delete-btn');
-  deleteButtons.forEach(btn => {
+  document.querySelectorAll('.delete-btn').forEach(btn => {
     btn.addEventListener('click', async (e) => {
+      e.stopPropagation(); 
       const target = e.currentTarget as HTMLButtonElement;
       const id = target.dataset.id;
       
       if (id && confirm('Are you sure you want to delete this song? This action cannot be undone.')) {
-        target.classList.add('animate-pulse'); // Visual feedback
+        target.classList.add('animate-pulse');
         const { error } = await actions.deleteSong({ id });
         if (error) alert(error.message);
         else window.location.reload();
@@ -381,13 +515,11 @@ try {
     });
   });
 
-  // Close modal logic
   closeBtn?.addEventListener('click', () => modal.close());
   modal.addEventListener('click', (e) => {
     if (e.target === modal) modal.close();
   });
 
-  // Form Submit (Handles both ADD and UPDATE)
   form?.addEventListener('submit', async (e) => {
     e.preventDefault();
     
@@ -413,7 +545,6 @@ try {
       last_played: (formData.get('last_played') as string) || null,
     };
 
-    // If we have an ID, we update. Otherwise, we add.
     let errorObj;
     if (songId) {
       const { error } = await actions.updateSong({ id: songId, ...payload });
@@ -431,29 +562,5 @@ try {
     } else {
       window.location.reload();
     }
-  });
-
-  // --- LANGUAGE FILTER LOGIC ---
-  const filterButtons = document.querySelectorAll('#lang-filter button');
-  const rows = document.querySelectorAll('.song-row');
-
-  filterButtons.forEach(btn => {
-    btn.addEventListener('click', () => {
-      const lang = btn.getAttribute('data-lang');
-      
-      filterButtons.forEach(b => b.classList.remove('bg-slate-900', 'text-white'));
-      filterButtons.forEach(b => b.classList.add('text-slate-500'));
-      btn.classList.add('bg-slate-900', 'text-white');
-      btn.classList.remove('text-slate-500');
-
-      rows.forEach(row => {
-        const rowLang = row.getAttribute('data-language');
-        if (lang === 'All' || rowLang === lang) {
-          (row as HTMLElement).style.display = 'table-row';
-        } else {
-          (row as HTMLElement).style.display = 'none';
-        }
-      });
-    });
   });
 </script>
