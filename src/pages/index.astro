@@ -42,7 +42,7 @@ const query = `
       youtube
       apple_music
       
-      worship_setlist_items_aggregate {
+      setlist_items_aggregate {
         aggregate {
           count
         }
@@ -71,7 +71,7 @@ try {
   const rawSongs = json.data?.worship_songs_library || [];
   songs = rawSongs.map((song: any) => ({
     ...song,
-    lifetime_plays: song.worship_setlist_items_aggregate?.aggregate?.count || 0
+    lifetime_plays: song.setlist_items_aggregate?.aggregate?.count || 0
   }));
 
 } catch (error) {
