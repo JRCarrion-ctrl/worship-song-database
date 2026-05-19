@@ -132,13 +132,28 @@ export const server = {
   // --- 2. Action for worship.services ---
   createService: defineAction({
     input: z.object({
-      date: z.string(), // ISO date string mapping to 'date' column
+      date: z.string(), 
       service_type: z.string(), 
       livestream_url: z.string().optional().nullable(),
       notes: z.string().optional().nullable(),
+      song_ids: z.array(z.string()).optional(), // <-- NEW: Accept an array of IDs
     }),
     handler: async (input, context) => {
-      await requireAdmin(context); // Ensure only admins can add services
+      await requireAdmin(context); 
+      
+      const { song_ids, ...serviceData } = input;
+      const object: any = { ...serviceData };
+
+      // If songs were selected, structure them for a nested Hasura insert
+      if (song_ids && song_ids.length > 0) {
+        object.setlist_items = {
+          data: song_ids.map((id, index) => ({
+            song_id: id,
+            position: index + 1 // Auto-assign sequential positions
+          }))
+        };
+      }
+
       const query = `
         mutation CreateService($object: worship_services_insert_input!) {
           insert_worship_services_one(object: $object) {
@@ -148,7 +163,7 @@ export const server = {
           }
         }
       `;
-      return await fetchHasura(query, { object: input });
+      return await fetchHasura(query, { object });
     },
   }),
 

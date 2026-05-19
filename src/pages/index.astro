@@ -33,7 +33,7 @@ interface Song {
 }
 
 const query = `
-  query GetSongs {
+  query GetSongs @cached(ttl: 60) {
     worship_songs_library(order_by: {title: asc}) {
       id
       title
@@ -457,29 +457,42 @@ const getDaysText = (daysAgo: number | null) => {
   const tableBody = document.querySelector('tbody') as HTMLTableSectionElement;
 
   // --- UNIFIED FILTER LOGIC ---
-  function applyFilters() {
-    const searchTerm = searchInput.value.toLowerCase();
-    const activeLangBtn = document.querySelector('#lang-filter button.bg-slate-900');
-    const activeLang = activeLangBtn ? activeLangBtn.getAttribute('data-lang') : 'All';
 
-    rows.forEach(row => {
-      const el = row as HTMLElement;
-      const title = el.getAttribute('data-title') || '';
-      const artist = el.getAttribute('data-artist') || '';
-      const lang = el.getAttribute('data-language');
+  let filterTimeout: ReturnType<typeof setTimeout>;
 
-      const matchesSearch = title.includes(searchTerm) || artist.includes(searchTerm);
-      const matchesLang = activeLang === 'All' || lang === activeLang;
+  function applyFilters(immediate = false) {
+    clearTimeout(filterTimeout);
+    const executeFilter = () => {
+      const searchTerm = searchInput.value.toLowerCase();
+      const activeLangBtn = document.querySelector('#lang-filter button.bg-slate-900');
+      const activeLang = activeLangBtn ? activeLangBtn.getAttribute('data-lang') : 'All';
 
-      if (matchesSearch && matchesLang) {
-        el.style.display = 'table-row';
-      } else {
-        el.style.display = 'none';
-      }
-    });
+      rows.forEach(row => {
+        const el = row as HTMLElement;
+        const title = el.getAttribute('data-title') || '';
+        const artist = el.getAttribute('data-artist') || '';
+        const lang = el.getAttribute('data-language');
+
+        const matchesSearch = title.includes(searchTerm) || artist.includes(searchTerm);
+        const matchesLang = activeLang === 'All' || lang === activeLang;
+
+        if (matchesSearch && matchesLang) {
+          el.style.display = 'table-row';
+        } else {
+          el.style.display = 'none';
+        }
+      });
+    };
+
+    // 3. Decide whether to run instantly or wait
+    if (immediate) {
+      executeFilter();
+    } else {
+      filterTimeout = setTimeout(executeFilter, 250);
+    }
   }
 
-  searchInput?.addEventListener('input', applyFilters);
+  searchInput?.addEventListener('input', () => applyFilters());
 
   filterButtons.forEach(btn => {
     btn.addEventListener('click', () => {
@@ -487,7 +500,8 @@ const getDaysText = (daysAgo: number | null) => {
       filterButtons.forEach(b => b.classList.add('text-slate-500'));
       btn.classList.add('bg-slate-900', 'text-white');
       btn.classList.remove('text-slate-500');
-      applyFilters();
+      
+      applyFilters(true);
     });
   });
 
