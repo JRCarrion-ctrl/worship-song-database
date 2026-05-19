@@ -235,17 +235,25 @@ try {
                 autocomplete="off" 
               />
               <div id="song-results-container" class="max-h-32 overflow-y-auto border border-slate-200 rounded-lg bg-white p-1 space-y-1 shadow-inner">
+                <p id="search-prompt" class="text-xs text-slate-400 font-medium italic text-center py-4">
+                  Type above to search songs...
+                </p>
+
                 {allSongs.map((song) => (
                   <div 
                     class="song-result px-2.5 py-1.5 rounded-md cursor-pointer text-sm font-medium text-slate-700 hover:bg-blue-50 hover:text-blue-700 transition-colors" 
                     data-id={song.id} 
                     data-title={song.title.toLowerCase()}
                     data-artist={song.artist?.toLowerCase() || ''}
-                  >
+                    style="display: none;" >
                     <span class="block truncate">{song.title}</span>
                     <span class="text-[10px] text-slate-400 block">{song.artist || 'Unknown Artist'} {song.original_key ? `• ${song.original_key}` : ''}</span>
                   </div>
                 ))}
+                
+                <div id="no-results-msg" class="hidden text-center text-xs font-bold text-slate-400 py-4 uppercase tracking-widest">
+                  No songs found
+                </div>
               </div>
             </div>
 
@@ -290,6 +298,7 @@ try {
   let selectedSongs: {id: string, title: string}[] = [];
   const searchInput = document.getElementById('song-search-input') as HTMLInputElement;
   const songResults = document.querySelectorAll('.song-result');
+  let searchTimeout: ReturnType<typeof setTimeout>;
   const selectedList = document.getElementById('selected-songs-list') as HTMLDivElement;
   const emptyMsg = document.getElementById('empty-cart-msg') as HTMLParagraphElement;
   const countBadge = document.getElementById('selected-count') as HTMLSpanElement;
@@ -330,16 +339,22 @@ try {
 
   // Builder Search Filter
   searchInput?.addEventListener('input', (e) => {
-    const term = (e.target as HTMLInputElement).value.toLowerCase();
-    songResults.forEach(opt => {
-      const title = opt.getAttribute('data-title') || '';
-      const artist = opt.getAttribute('data-artist') || '';
-      if (title.includes(term) || artist.includes(term)) {
-        (opt as HTMLElement).style.display = 'block';
-      } else {
-        (opt as HTMLElement).style.display = 'none';
-      }
-    });
+    clearTimeout(searchTimeout);
+
+    searchTimeout = setTimeout(() => {
+      const term = (e.target as HTMLInputElement).value.toLowerCase();
+
+      songResults.forEach(opt => {
+        const title = opt.getAttribute('data-title') || '';
+        const artist = opt.getAttribute('data-artist') || '';
+        
+        if (title.includes(term) || artist.includes(term)) {
+          (opt as HTMLElement).style.display = 'block';
+        } else {
+          (opt as HTMLElement).style.display = 'none';
+        }
+      });
+    }, 200); // Waits 200ms after you stop typing before updating the DOM
   });
 
   // Builder Add Click
@@ -351,7 +366,8 @@ try {
         selectedSongs.push({ id, title });
         renderSelectedSongs();
         searchInput.value = ''; // Reset search
-        searchInput.dispatchEvent(new Event('input')); // Trigger filter update
+        // Instantly show all songs again when an item is selected
+        songResults.forEach(o => ((o as HTMLElement).style.display = 'block'));
       }
     });
   });
