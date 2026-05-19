@@ -299,6 +299,8 @@ try {
   const searchInput = document.getElementById('song-search-input') as HTMLInputElement;
   const songResults = document.querySelectorAll('.song-result');
   let searchTimeout: ReturnType<typeof setTimeout>;
+  const noResultsMsg = document.getElementById('no-results-msg') as HTMLDivElement;
+  const searchPrompt = document.getElementById('search-prompt') as HTMLParagraphElement;
   const selectedList = document.getElementById('selected-songs-list') as HTMLDivElement;
   const emptyMsg = document.getElementById('empty-cart-msg') as HTMLParagraphElement;
   const countBadge = document.getElementById('selected-count') as HTMLSpanElement;
@@ -341,20 +343,40 @@ try {
   searchInput?.addEventListener('input', (e) => {
     clearTimeout(searchTimeout);
 
+    const term = (e.target as HTMLInputElement).value.toLowerCase().trim();
+
     searchTimeout = setTimeout(() => {
-      const term = (e.target as HTMLInputElement).value.toLowerCase();
+      // If the search bar is empty, hide everything and show the prompt
+      if (term.length === 0) {
+        songResults.forEach(opt => ((opt as HTMLElement).style.display = 'none'));
+        if (searchPrompt) searchPrompt.style.display = 'block';
+        if (noResultsMsg) noResultsMsg.style.display = 'none';
+        return;
+      }
+
+      // If they are typing, hide the prompt and filter the list
+      if (searchPrompt) searchPrompt.style.display = 'none';
+      
+      let visibleCount = 0;
 
       songResults.forEach(opt => {
-        const title = opt.getAttribute('data-title') || '';
-        const artist = opt.getAttribute('data-artist') || '';
+        const el = opt as HTMLElement;
+        const title = el.getAttribute('data-title') || '';
+        const artist = el.getAttribute('data-artist') || '';
         
         if (title.includes(term) || artist.includes(term)) {
-          (opt as HTMLElement).style.display = 'block';
+          el.style.display = 'block';
+          visibleCount++;
         } else {
-          (opt as HTMLElement).style.display = 'none';
+          el.style.display = 'none';
         }
       });
-    }, 200); // Waits 200ms after you stop typing before updating the DOM
+
+      // Show "No songs found" only if the search returned absolute zero
+      if (noResultsMsg) {
+        noResultsMsg.style.display = visibleCount === 0 ? 'block' : 'none';
+      }
+    }, 200);
   });
 
   // Builder Add Click
