@@ -8,6 +8,12 @@ if (!session) return Astro.redirect('/api/auth/signin');
 
 const isAdmin = (session.user as any)?.roles?.includes('worship_edit');
 
+interface SongHistory {
+  date: string;
+  key: string;
+  lead_singer: string;
+}
+
 interface Song {
   id: string;
   title: string;
@@ -22,7 +28,8 @@ interface Song {
   spotify?: string;
   youtube?: string;
   apple_music?: string;
-  lifetime_plays?: number; // Placeholder for future Hasura aggregate
+  lifetime_plays?: number;
+  history?: SongHistory[];
 }
 
 const query = `
@@ -47,6 +54,14 @@ const query = `
           count
         }
       }
+      
+      setlist_items {
+        key
+        lead_singer
+        service {
+          date
+        }
+      }
     }
   }
 `;
@@ -67,18 +82,34 @@ try {
   
   const json = await response.json();
   
-  // Map the nested Hasura aggregate count to your flat Song interface
+  if (json.errors) {
+    console.error("GraphQL Errors:", JSON.stringify(json.errors, null, 2));
+  }
+  
   const rawSongs = json.data?.worship_songs_library || [];
-  songs = rawSongs.map((song: any) => ({
-    ...song,
-    lifetime_plays: song.setlist_items_aggregate?.aggregate?.count || 0
-  }));
+  songs = rawSongs.map((song: any) => {
+    // Map and sort the history from newest to oldest
+    const rawHistory = song.setlist_items?.map((item: any) => ({
+      date: item.service?.date || 'Unknown',
+      key: item.key || song.original_key || 'Unknown',
+      lead_singer: item.lead_singer || 'Unassigned'
+    })) || [];
+    
+    const sortedHistory = rawHistory.sort((a: any, b: any) => {
+      return new Date(b.date).getTime() - new Date(a.date).getTime();
+    });
+
+    return {
+      ...song,
+      lifetime_plays: song.setlist_items_aggregate?.aggregate?.count || 0,
+      history: sortedHistory
+    };
+  });
 
 } catch (error) {
   console.error("Failed to fetch songs from Hasura:", error);
 }
 
-// Helper functions for the Last Played Heat Map
 const calculateDaysAgo = (dateString?: string) => {
   if (!dateString) return null;
   const playDate = new Date(dateString + 'T00:00:00');
@@ -88,10 +119,10 @@ const calculateDaysAgo = (dateString?: string) => {
 };
 
 const getHeatmapStyles = (daysAgo: number | null) => {
-  if (daysAgo === null) return 'bg-slate-100 text-slate-400 border border-slate-200'; // Never played
-  if (daysAgo <= 14) return 'bg-red-50 text-red-600 border border-red-100'; // Played within 2 weeks
-  if (daysAgo <= 35) return 'bg-amber-50 text-amber-600 border border-amber-100'; // Played within 5 weeks
-  return 'bg-emerald-50 text-emerald-600 border border-emerald-100'; // Safe to play (> 5 weeks)
+  if (daysAgo === null) return 'bg-slate-100 text-slate-400 border border-slate-200';
+  if (daysAgo <= 14) return 'bg-red-50 text-red-600 border border-red-100';
+  if (daysAgo <= 35) return 'bg-amber-50 text-amber-600 border border-amber-100';
+  return 'bg-emerald-50 text-emerald-600 border border-emerald-100';
 };
 
 const getDaysText = (daysAgo: number | null) => {
@@ -166,20 +197,24 @@ const getDaysText = (daysAgo: number | null) => {
           <th class="px-6 py-4">Musical Profile</th>
           <th class="px-6 py-4">Status & History</th>
           <th class="px-6 py-4 text-right">Links / Ref</th>
-          <th class="px-6 py-4 text-right"></th> </tr>
+          <th class="px-6 py-4 text-right"></th> 
+        </tr>
       </thead>
       <tbody class="divide-y divide-slate-100">
         {songs.map((song) => {
           const daysAgo = calculateDaysAgo(song.last_played);
           return (
           <tr 
-            class="song-row group hover:bg-slate-50/80 transition-colors" 
+            class="song-row group hover:bg-slate-50/80 transition-colors cursor-pointer" 
             data-language={song.language}
             data-title={song.title.toLowerCase()}
             data-artist={song.artist?.toLowerCase() || ''}
+            data-raw-title={song.title}
+            data-raw-artist={song.artist || 'Unknown Artist'}
             data-bpm={song.bpm || 0}
             data-plays={song.lifetime_plays || 0}
             data-date={song.last_played || '1970-01-01'}
+            data-history={JSON.stringify(song.history)}
           >
             <td class="px-6 py-5">
               <div class="font-bold text-slate-800 group-hover:text-blue-600 transition-colors">{song.title}</div>
@@ -205,7 +240,6 @@ const getDaysText = (daysAgo: number | null) => {
               </div>
             </td>
             
-            {/* STATUS & HISTORY COLUMN */}
             <td class="px-6 py-5">
               <div class="flex flex-col gap-1.5 items-start">
                 <span class={`text-[10px] font-black tracking-tight px-2 py-0.5 rounded ${getHeatmapStyles(daysAgo)}`}>
@@ -224,18 +258,18 @@ const getDaysText = (daysAgo: number | null) => {
             <td class="px-6 py-5 text-right flex flex-col items-end gap-1.5">
               <div class="flex items-center gap-3">
                 {song.spotify && (
-                  <a href={song.spotify} target="_blank" rel="noopener noreferrer" class="text-slate-400 hover:text-[#1DB954] hover:scale-110 active:scale-95 transition-all duration-200" title="Open in Spotify">
-                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.477 2 2 6.477 2 12s4.477 10 10 10 10-4.477 10-10S17.523 2 12 2zm4.586 14.424c-.18.295-.563.387-.857.207-2.377-1.454-5.37-1.783-8.893-.982-.336.075-.668-.135-.744-.47-.075-.336.135-.668.47-.743 3.856-.88 7.15-.509 9.822 1.13.295.178.387.563.202.858zm1.224-2.72c-.227.367-.707.487-1.074.26-2.72-1.672-6.87-2.157-10.08-1.182-.413.125-.85-.107-.975-.52-.125-.413.107-.85.52-.975 3.678-1.117 8.25-.575 11.35 1.332.366.226.486.707.26 1.085zm.105-2.81c-3.258-1.933-8.644-2.114-11.758-1.17-.5.152-1.025-.133-1.177-.633-.151-.5.132-1.026.633-1.178 3.593-1.091 9.53-.884 13.283 1.344.45.267.6.846.333 1.296-.267.45-.847.6-1.297.333z"/></svg>
+                  <a href={song.spotify} target="_blank" rel="noopener noreferrer" class="social-link text-slate-400 hover:text-[#1DB954] hover:scale-110 active:scale-95 transition-all duration-200" title="Open in Spotify">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 pointer-events-none" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.477 2 2 6.477 2 12s4.477 10 10 10 10-4.477 10-10S17.523 2 12 2zm4.586 14.424c-.18.295-.563.387-.857.207-2.377-1.454-5.37-1.783-8.893-.982-.336.075-.668-.135-.744-.47-.075-.336.135-.668.47-.743 3.856-.88 7.15-.509 9.822 1.13.295.178.387.563.202.858zm1.224-2.72c-.227.367-.707.487-1.074.26-2.72-1.672-6.87-2.157-10.08-1.182-.413.125-.85-.107-.975-.52-.125-.413.107-.85.52-.975 3.678-1.117 8.25-.575 11.35 1.332.366.226.486.707.26 1.085zm.105-2.81c-3.258-1.933-8.644-2.114-11.758-1.17-.5.152-1.025-.133-1.177-.633-.151-.5.132-1.026.633-1.178 3.593-1.091 9.53-.884 13.283 1.344.45.267.6.846.333 1.296-.267.45-.847.6-1.297.333z"/></svg>
                   </a>
                 )}
                 {song.youtube && (
-                  <a href={song.youtube} target="_blank" rel="noopener noreferrer" class="text-slate-400 hover:text-[#FF0000] hover:scale-110 active:scale-95 transition-all duration-200" title="Open in YouTube">
-                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 24 24" fill="currentColor"><path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"/></svg>
+                  <a href={song.youtube} target="_blank" rel="noopener noreferrer" class="social-link text-slate-400 hover:text-[#FF0000] hover:scale-110 active:scale-95 transition-all duration-200" title="Open in YouTube">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 pointer-events-none" viewBox="0 0 24 24" fill="currentColor"><path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"/></svg>
                   </a>
                 )}
                 {song.apple_music && (
-                  <a href={song.apple_music} target="_blank" rel="noopener noreferrer" class="text-slate-400 hover:text-[#FA243C] hover:scale-110 active:scale-95 transition-all duration-200" title="Open in Apple Music">
-                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 24 24" fill="currentColor"><path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.97 4.17c.66-.81 1.11-1.93.99-3.06-1 .04-2.21.67-2.93 1.49-.62.69-1.16 1.84-1.01 2.96 1.12.09 2.27-.58 2.95-1.39z"/></svg>
+                  <a href={song.apple_music} target="_blank" rel="noopener noreferrer" class="social-link text-slate-400 hover:text-[#FA243C] hover:scale-110 active:scale-95 transition-all duration-200" title="Open in Apple Music">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 pointer-events-none" viewBox="0 0 24 24" fill="currentColor"><path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.97 4.17c.66-.81 1.11-1.93.99-3.06-1 .04-2.21.67-2.93 1.49-.62.69-1.16 1.84-1.01 2.96 1.12.09 2.27-.58 2.95-1.39z"/></svg>
                   </a>
                 )}
               </div>
@@ -247,14 +281,14 @@ const getDaysText = (daysAgo: number | null) => {
               <div class="flex items-center justify-end gap-3 opacity-0 group-hover:opacity-100 transition-opacity">
                 {isAdmin && (
                   <button class="edit-btn text-slate-400 hover:text-blue-600 transition-colors" data-id={song.id} data-title={song.title} data-artist={song.artist} data-bpm={song.bpm} data-language={song.language} data-original_key={song.original_key} data-time_signature={song.time_signature} data-ccli_number={song.ccli_number} data-spotify={song.spotify} data-youtube={song.youtube} data-apple_music={song.apple_music} data-last_played={song.last_played} title="Edit Song">
-                     <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+                     <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 pointer-events-none" viewBox="0 0 20 20" fill="currentColor">
                       <path d="M13.586 3.586a2 2 0 112.828 2.828l-.793.793-2.828-2.828.793-.793zM11.379 5.793L3 14.172V17h2.828l8.38-8.379-2.83-2.828z" />
                     </svg>
                   </button>
                 )}
                 {isAdmin && (
                   <button class="delete-btn text-slate-400 hover:text-red-600 transition-colors" data-id={song.id} title="Delete Song">
-                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 pointer-events-none" viewBox="0 0 20 20" fill="currentColor">
                       <path fill-rule="evenodd" d="M9 2a1 1 0 00-.894.553L7.382 4H4a1 1 0 000 2v10a2 2 0 002 2h8a2 2 0 002-2V6a1 1 0 100-2h-3.382l-.724-1.447A1 1 0 0011 2H9zM7 8a1 1 0 012 0v6a1 1 0 11-2 0V8zm5-1a1 1 0 00-1 1v6a1 1 0 102 0V8a1 1 0 00-1-1z" clip-rule="evenodd" />
                     </svg>
                   </button>
@@ -266,6 +300,61 @@ const getDaysText = (daysAgo: number | null) => {
         })}
       </tbody>
     </table>
+  </div>
+
+  <div id="drawer-backdrop" class="fixed inset-0 bg-slate-900/20 backdrop-blur-sm z-40 hidden opacity-0 transition-opacity duration-300"></div>
+
+  <div id="song-drawer" class="fixed inset-y-0 right-0 z-50 w-full max-w-md bg-white shadow-2xl transform translate-x-full transition-transform duration-300 flex flex-col border-l border-slate-200">
+    
+    <div class="p-6 border-b border-slate-100 flex justify-between items-start bg-slate-50/50">
+      <div>
+        <h2 id="drawer-title" class="text-2xl font-black text-slate-900 tracking-tight">Song Title</h2>
+        <p id="drawer-artist" class="text-slate-500 font-medium text-sm mt-0.5">Artist Name</p>
+      </div>
+      <button id="close-drawer" class="text-slate-400 hover:text-slate-700 bg-white shadow-sm border border-slate-200 p-2 rounded-full transition-all active:scale-95">
+        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M6 18L18 6M6 6l12 12" />
+        </svg>
+      </button>
+    </div>
+
+    <div class="flex-1 overflow-y-auto p-6 space-y-8">
+      
+      <section>
+        <h3 class="text-xs font-black uppercase text-slate-400 tracking-widest mb-3 flex items-center gap-2">
+          <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z" /></svg>
+          Thematic Profile
+        </h3>
+        <div class="flex flex-wrap gap-2" id="drawer-themes">
+          <span class="text-xs font-bold bg-slate-100 text-slate-600 px-2.5 py-1 rounded-md border border-slate-200">Grace & Mercy</span>
+          <span class="text-xs font-bold bg-slate-100 text-slate-600 px-2.5 py-1 rounded-md border border-slate-200">Faithfulness</span>
+          <span class="text-xs font-bold bg-slate-100 text-slate-600 px-2.5 py-1 rounded-md border border-slate-200">Surrender</span>
+        </div>
+      </section>
+
+      <section>
+        <h3 class="text-xs font-black uppercase text-slate-400 tracking-widest mb-3 flex items-center gap-2">
+          <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" /></svg>
+          Scriptural References
+        </h3>
+        <div class="flex flex-wrap gap-2" id="drawer-scriptures">
+           <span class="text-xs font-bold bg-blue-50 text-blue-600 border border-blue-100 border-dashed px-2.5 py-1 rounded-md italic">Psalm 23</span>
+          <span class="text-xs font-bold bg-blue-50 text-blue-600 border border-blue-100 border-dashed px-2.5 py-1 rounded-md italic">Lamentations 3:22-23</span>
+        </div>
+      </section>
+
+      <hr class="border-slate-100" />
+
+      <section>
+        <h3 class="text-xs font-black uppercase text-slate-400 tracking-widest mb-4 flex items-center gap-2">
+          <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" /></svg>
+          Recent History
+        </h3>
+        <div id="drawer-history-container" class="space-y-4 relative before:absolute before:inset-0 before:ml-5 before:-translate-x-px md:before:mx-auto md:before:translate-x-0 before:h-full before:w-0.5 before:bg-linear-to-b before:from-transparent before:via-slate-200 before:to-transparent">
+          </div>
+      </section>
+
+    </div>
   </div>
 
   <dialog id="song-modal" class="rounded-2xl shadow-2xl border-none p-0 backdrop:backdrop-blur-sm w-full max-w-2xl">
@@ -367,7 +456,7 @@ const getDaysText = (daysAgo: number | null) => {
   const rows = document.querySelectorAll('.song-row');
   const tableBody = document.querySelector('tbody') as HTMLTableSectionElement;
 
-  // --- UNIFIED FILTER LOGIC (SEARCH + LANGUAGE) ---
+  // --- UNIFIED FILTER LOGIC ---
   function applyFilters() {
     const searchTerm = searchInput.value.toLowerCase();
     const activeLangBtn = document.querySelector('#lang-filter button.bg-slate-900');
@@ -390,10 +479,8 @@ const getDaysText = (daysAgo: number | null) => {
     });
   }
 
-  // Bind Search Input
   searchInput?.addEventListener('input', applyFilters);
 
-  // Bind Language Filter Buttons
   filterButtons.forEach(btn => {
     btn.addEventListener('click', () => {
       filterButtons.forEach(b => b.classList.remove('bg-slate-900', 'text-white'));
@@ -406,59 +493,106 @@ const getDaysText = (daysAgo: number | null) => {
 
   // --- SORTING LOGIC ---
   function applySort() {
-    // Convert NodeList to an array to use the standard array sort function
     const rowsArray = Array.from(document.querySelectorAll('.song-row')) as HTMLElement[];
     const [sortType, direction] = sortDropdown.value.split('-'); 
 
     rowsArray.sort((a, b) => {
       let valA, valB;
-
-      // Title Sort
       if (sortType === 'title') {
         valA = a.getAttribute('data-title') || '';
         valB = b.getAttribute('data-title') || '';
         return direction === 'asc' ? valA.localeCompare(valB) : valB.localeCompare(valA);
       }
-
-      // Artist Sort
       if (sortType === 'artist') {
         valA = a.getAttribute('data-artist') || '';
         valB = b.getAttribute('data-artist') || '';
         return direction === 'asc' ? valA.localeCompare(valB) : valB.localeCompare(valA);
       }
-
-      // BPM Sort
       if (sortType === 'bpm') {
         valA = parseFloat(a.getAttribute('data-bpm') || '0');
         valB = parseFloat(b.getAttribute('data-bpm') || '0');
         return direction === 'asc' ? valA - valB : valB - valA;
       }
-
-      // Lifetime Plays Sort
       if (sortType === 'plays') {
         valA = parseInt(a.getAttribute('data-plays') || '0', 10);
         valB = parseInt(b.getAttribute('data-plays') || '0', 10);
         return direction === 'asc' ? valA - valB : valB - valA;
       }
-
-      // Last Played Date Sort
       if (sortType === 'recent') {
         valA = a.getAttribute('data-date') || '1970-01-01';
         valB = b.getAttribute('data-date') || '1970-01-01';
         return direction === 'asc' ? valA.localeCompare(valB) : valB.localeCompare(valA);
       }
-
       return 0;
     });
 
-    // Reattach rows to the table body in the newly sorted order
     rowsArray.forEach(row => tableBody.appendChild(row));
   }
-
-  // Bind Sort Dropdown
   sortDropdown?.addEventListener('change', applySort);
 
-  // --- MODAL LOGIC ---
+  // --- DRAWER LOGIC ---
+  const drawer = document.getElementById('song-drawer') as HTMLDivElement;
+  const backdrop = document.getElementById('drawer-backdrop') as HTMLDivElement;
+  const closeDrawerBtn = document.getElementById('close-drawer') as HTMLButtonElement;
+  const drawerTitle = document.getElementById('drawer-title') as HTMLHeadingElement;
+  const drawerArtist = document.getElementById('drawer-artist') as HTMLParagraphElement;
+  const historyContainer = document.getElementById('drawer-history-container') as HTMLDivElement;
+
+  function closeDrawer() {
+    drawer.classList.add('translate-x-full');
+    backdrop.classList.add('opacity-0');
+    setTimeout(() => backdrop.classList.add('hidden'), 300);
+  }
+
+  closeDrawerBtn?.addEventListener('click', closeDrawer);
+  backdrop?.addEventListener('click', closeDrawer);
+
+  rows.forEach(row => {
+    row.addEventListener('click', (e) => {
+      // Ignore click if user clicked an action button or link
+      if ((e.target as HTMLElement).closest('.edit-btn, .delete-btn, .social-link')) return;
+
+      const title = row.getAttribute('data-raw-title') || 'Unknown';
+      const artist = row.getAttribute('data-raw-artist') || 'Unknown Artist';
+      const historyRaw = row.getAttribute('data-history') || '[]';
+      const historyData = JSON.parse(historyRaw);
+
+      drawerTitle.innerText = title;
+      drawerArtist.innerText = artist;
+
+      // Build Timeline HTML
+      if (historyData.length === 0) {
+        historyContainer.innerHTML = `<p class="text-sm text-slate-400 italic text-center py-4 border border-dashed border-slate-200 rounded-lg bg-slate-50">No recent performance history found.</p>`;
+      } else {
+        historyContainer.innerHTML = historyData.slice(0, 10).map((entry: any) => `
+          <div class="relative flex items-center justify-between group">
+            <div class="flex items-center gap-4">
+              <div class="h-3 w-3 bg-blue-100 border-2 border-blue-500 rounded-full z-10 shadow-sm shadow-blue-100 ring-4 ring-white"></div>
+              <div>
+                <p class="text-sm font-bold text-slate-800">${entry.date}</p>
+                <p class="text-xs font-medium text-slate-400 flex items-center gap-1.5 mt-0.5">
+                   <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M10 9a3 3 0 100-6 3 3 0 000 6zm-7 9a7 7 0 1114 0H3z" clip-rule="evenodd" /></svg>
+                   ${entry.lead_singer}
+                </p>
+              </div>
+            </div>
+            <span class="text-xs font-bold text-slate-600 bg-white border border-slate-200 px-2.5 py-1 rounded shadow-sm">
+              ${entry.key}
+            </span>
+          </div>
+        `).join('');
+      }
+
+      // Open Animation
+      backdrop.classList.remove('hidden');
+      setTimeout(() => {
+        backdrop.classList.remove('opacity-0');
+        drawer.classList.remove('translate-x-full');
+      }, 10);
+    });
+  });
+
+  // --- MODAL LOGIC (ADD/EDIT/DELETE) ---
   const modal = document.getElementById('song-modal') as HTMLDialogElement;
   const modalTitle = document.getElementById('modal-title') as HTMLHeadingElement;
   const openBtn = document.getElementById('open-modal');
@@ -476,7 +610,6 @@ const getDaysText = (daysAgo: number | null) => {
 
   document.querySelectorAll('.edit-btn').forEach(btn => {
     btn.addEventListener('click', (e) => {
-      e.stopPropagation(); 
       const target = e.currentTarget as HTMLButtonElement;
       const data = target.dataset;
       
@@ -502,7 +635,6 @@ const getDaysText = (daysAgo: number | null) => {
 
   document.querySelectorAll('.delete-btn').forEach(btn => {
     btn.addEventListener('click', async (e) => {
-      e.stopPropagation(); 
       const target = e.currentTarget as HTMLButtonElement;
       const id = target.dataset.id;
       
