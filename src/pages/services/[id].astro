@@ -42,7 +42,7 @@ interface Song {
 }
 
 const query = `
-  query GetServiceDetails($id: uuid!) {
+  query GetServiceDetails($id: uuid!) @cached(ttl: 60) {
     worship_services_by_pk(id: $id) {
       id
       date
@@ -98,7 +98,7 @@ if (!service) return Astro.redirect('/services');
 const nextPosition = service.setlist_items.length + 1;
 ---
 
-<Layout title={`Setlist - ${new Date(service.date).toLocaleDateString()} | CCF Worship`}>
+<Layout title={`Setlist - ${new Date(service.date).toLocaleDateString()} | CCF Worship`} session={session}>
   
   <!-- Navigation / Header -->
   <div class="mb-6">
@@ -163,7 +163,7 @@ const nextPosition = service.setlist_items.length + 1;
         <p class="text-sm text-slate-500 max-w-sm mx-auto">Start building your worship set by adding songs from the master library.</p>
       </div>
     ) : (
-      <div id="setlist-container" class="space-y-2">
+      <div id="setlist-container" class="space-y-2" data-is-admin={isAdmin ? 'true' : 'false'}>
         {service.setlist_items.map((item) => (
           <div 
             class="setlist-item group flex items-center gap-3 p-3 rounded-xl bg-white border border-transparent hover:border-slate-200 hover:shadow-sm transition-all"
