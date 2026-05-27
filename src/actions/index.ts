@@ -54,7 +54,7 @@ export const server = {
       firestore_id: z.string().optional().nullable(),
       artist: z.string().optional().nullable(),
       language: z.string().optional().nullable(),
-      last_played: z.string().optional().nullable(), // ISO date string mapping to 'date'
+      last_played: z.string().optional().nullable(), 
       original_key: z.string().optional().nullable(),
       time_signature: z.string().optional().nullable(),
       bpm: z.number().optional().nullable(),
@@ -62,9 +62,38 @@ export const server = {
       spotify: z.string().optional().nullable(),
       youtube: z.string().optional().nullable(),
       apple_music: z.string().optional().nullable(),
+      // New fields for capturing relational array data cleanly from forms
+      theme_ids: z.array(z.string().uuid()).optional(),
+      scriptures: z.array(z.object({
+        book: z.string(),
+        chapter: z.number().int().optional().nullable(),
+        verse_display: z.string().optional().nullable(),
+      })).optional(),
     }),
     handler: async (input, context) => {
-      await requireAdmin(context); // Ensure only admins can add songs
+      await requireAdmin(context); 
+      
+      const { theme_ids, scriptures, ...songData } = input;
+      const object: any = { ...songData };
+
+      // Map theme UUID links if provided
+      if (theme_ids && theme_ids.length > 0) {
+        object.song_themes = {
+          data: theme_ids.map((id) => ({ theme_id: id }))
+        };
+      }
+
+      // Map multiple scriptural references if provided
+      if (scriptures && scriptures.length > 0) {
+        object.song_scriptures = {
+          data: scriptures.map((scripture) => ({
+            book: scripture.book,
+            chapter: scripture.chapter,
+            verse_display: scripture.verse_display,
+          }))
+        };
+      }
+
       const query = `
         mutation InsertSong($object: worship_songs_library_insert_input!) {
           insert_worship_songs_library_one(object: $object) {
@@ -73,14 +102,14 @@ export const server = {
           }
         }
       `;
-      return await fetchHasura(query, { object: input });
+      return await fetchHasura(query, { object });
     },
   }),
 
   // --- Action to UPDATE a song ---
   updateSong: defineAction({
     input: z.object({
-      id: z.string().uuid(), // ID is required to know which song to update
+      id: z.string().uuid(), 
       title: z.string().optional(),
       artist: z.string().optional().nullable(),
       language: z.string().optional().nullable(),
@@ -92,21 +121,61 @@ export const server = {
       youtube: z.string().optional().nullable(),
       apple_music: z.string().optional().nullable(),
       last_played: z.string().optional().nullable(),
+      theme_ids: z.array(z.string().uuid()).optional(),
+      scriptures: z.array(z.object({
+        book: z.string(),
+        chapter: z.number().int().optional().nullable(),
+        verse_display: z.string().optional().nullable(),
+      })).optional(),
     }),
     handler: async (input, context) => {
-      await requireAdmin(context); // Ensure only admins can edit songs
-      // Separate the ID from the rest of the fields we want to update
-      const { id, ...updates } = input;
+      await requireAdmin(context); 
+      const { id, theme_ids, scriptures, ...updates } = input;
       
+      // For updates on sub-relations, a multi-step query clears out old entries 
+      // and replaces them with the new selection to maintain clean states.
       const query = `
-        mutation UpdateSong($id: uuid!, $updates: worship_songs_library_set_input!) {
+        mutation UpdateSongAndRelations(
+          $id: uuid!, 
+          $updates: worship_songs_library_set_input!,
+          $themes: [worship_song_themes_insert_input!]!,
+          $scriptures: [worship_song_scriptures_insert_input!]!
+        ) {
           update_worship_songs_library_by_pk(pk_columns: { id: $id }, _set: $updates) {
             id
             title
           }
+          # Wipe previous mapping assignments to replace cleanly
+          delete_worship_song_themes(where: { song_id: { _eq: $id } }) {
+            affected_rows
+          }
+          delete_worship_song_scriptures(where: { song_id: { _eq: $id } }) {
+            affected_rows
+          }
+          # Insert fresh relationships
+          insert_worship_song_themes(objects: $themes) {
+            affected_rows
+          }
+          insert_worship_song_scriptures(objects: $scriptures) {
+            affected_rows
+          }
         }
       `;
-      return await fetchHasura(query, { id, updates });
+
+      const themeObjects = (theme_ids || []).map(tId => ({ song_id: id, theme_id: tId }));
+      const scriptureObjects = (scriptures || []).map(s => ({
+        song_id: id,
+        book: s.book,
+        chapter: s.chapter,
+        verse_display: s.verse_display
+      }));
+
+      return await fetchHasura(query, { 
+        id, 
+        updates, 
+        themes: themeObjects, 
+        scriptures: scriptureObjects 
+      });
     },
   }),
 
@@ -115,8 +184,8 @@ export const server = {
     input: z.object({
       id: z.string().uuid(),
     }),
-    handler: async (id, context) => {
-      await requireAdmin(context); // Ensure only admins can delete songs
+    handler: async ({ id }, context) => {
+      await requireAdmin(context); 
       const query = `
         mutation DeleteSong($id: uuid!) {
           delete_worship_songs_library_by_pk(id: $id) {
@@ -136,7 +205,7 @@ export const server = {
       service_type: z.string(), 
       livestream_url: z.string().optional().nullable(),
       notes: z.string().optional().nullable(),
-      song_ids: z.array(z.string()).optional(), // <-- NEW: Accept an array of IDs
+      song_ids: z.array(z.string()).optional(), 
     }),
     handler: async (input, context) => {
       await requireAdmin(context); 
@@ -144,12 +213,11 @@ export const server = {
       const { song_ids, ...serviceData } = input;
       const object: any = { ...serviceData };
 
-      // If songs were selected, structure them for a nested Hasura insert
       if (song_ids && song_ids.length > 0) {
         object.setlist_items = {
           data: song_ids.map((id, index) => ({
             song_id: id,
-            position: index + 1 // Auto-assign sequential positions
+            position: index + 1 
           }))
         };
       }
@@ -177,7 +245,7 @@ export const server = {
       notes: z.string().optional().nullable(),
     }),
     handler: async (input, context) => {
-      await requireAdmin(context); // Ensure only admins can update services
+      await requireAdmin(context); 
       const { id, ...updates } = input;
       const query = `
         mutation UpdateService($id: uuid!, $updates: worship_services_set_input!) {
@@ -197,8 +265,8 @@ export const server = {
     input: z.object({
       id: z.string().uuid(),
     }),
-    handler: async (id, context) => {
-      await requireAdmin(context); // Ensure only admins can delete services
+    handler: async ({ id }, context) => {
+      await requireAdmin(context); 
       const query = `
         mutation DeleteService($id: uuid!) {
           delete_worship_services_by_pk(id: $id) {
@@ -220,7 +288,7 @@ export const server = {
       lead_singer: z.string().optional().nullable(),
     }),
     handler: async (input, context) => {
-      await requireAdmin(context); // Ensure only admins can add setlist items
+      await requireAdmin(context); 
       const query = `
         mutation AddSetlistItem($object: worship_setlist_items_insert_input!) {
           insert_worship_setlist_items_one(object: $object) {
@@ -245,7 +313,7 @@ export const server = {
       lead_singer: z.string().optional().nullable(),
     }),
     handler: async (input, context) => {
-      await requireAdmin(context); // Ensure only admins can edit setlist items
+      await requireAdmin(context); 
       const { id, ...updates } = input;
       const query = `
         mutation UpdateSetlistItem($id: uuid!, $updates: worship_setlist_items_set_input!) {
@@ -265,8 +333,8 @@ export const server = {
     input: z.object({
       id: z.string().uuid(),
     }),
-    handler: async (id, context) => {
-      await requireAdmin(context); // Ensure only admins can delete setlist items
+    handler: async ({ id }, context) => {
+      await requireAdmin(context); 
       const query = `
         mutation DeleteSetlistItem($id: uuid!) {
           delete_worship_setlist_items_by_pk(id: $id) {

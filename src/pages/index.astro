@@ -22,12 +22,17 @@ interface Song {
   youtube?: string;
   apple_music?: string;
   lifetime_plays?: number;
+  song_themes?: { theme: { id: string, name: string } }[];
+  song_scriptures?: { book: string; chapter?: number; verse_display?: string }[];
 }
 
-// ↓ Removed setlist_items from this query entirely.
-//   History is now fetched lazily via /api/song-history/[id] when the drawer opens.
+// 1. Updated query to fetch worship_themes for the form
 const query = `
-  query GetSongs @cached(ttl: 60) {
+  query GetSongsAndThemes @cached(ttl: 60) {
+    worship_themes(order_by: {name: asc}) {
+      id
+      name
+    }
     worship_songs_library(order_by: {title: asc}) {
       id
       title
@@ -48,11 +53,24 @@ const query = `
           count
         }
       }
+
+      song_themes {
+        theme {
+          id
+          name
+        }
+      }
+      song_scriptures {
+        book
+        chapter
+        verse_display
+      }
     }
   }
 `;
 
 let songs: Song[] = [];
+let availableThemes: { id: string, name: string }[] = [];
 
 try {
   const response = await fetch(import.meta.env.HASURA_ENDPOINT, {
@@ -72,13 +90,14 @@ try {
     console.error('GraphQL Errors:', JSON.stringify(json.errors, null, 2));
   }
 
+  availableThemes = json.data?.worship_themes || [];
   const rawSongs = json.data?.worship_songs_library || [];
   songs = rawSongs.map((song: any) => ({
     ...song,
     lifetime_plays: song.setlist_items_aggregate?.aggregate?.count || 0,
   }));
 } catch (error) {
-  console.error('Failed to fetch songs from Hasura:', error);
+  console.error('Failed to fetch data from Hasura:', error);
 }
 
 const calculateDaysAgo = (dateString?: string) => {
@@ -175,6 +194,8 @@ const getDaysText = (daysAgo: number | null) => {
               data-plays={song.lifetime_plays || 0}
               data-date={song.last_played || '1970-01-01'}
               data-song-id={song.id}
+              data-themes={JSON.stringify(song.song_themes || [])}
+              data-scriptures={JSON.stringify(song.song_scriptures || [])}
             >
               <td class="px-6 py-5">
                 <div class="font-bold text-slate-800 group-hover:text-blue-600 transition-colors">{song.title}</div>
@@ -281,22 +302,15 @@ const getDaysText = (daysAgo: number | null) => {
           <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z" /></svg>
           Thematic Profile
         </h3>
-        <div class="flex flex-wrap gap-2" id="drawer-themes">
-          <span class="text-xs font-bold bg-slate-100 text-slate-600 px-2.5 py-1 rounded-md border border-slate-200">Grace & Mercy</span>
-          <span class="text-xs font-bold bg-slate-100 text-slate-600 px-2.5 py-1 rounded-md border border-slate-200">Faithfulness</span>
-          <span class="text-xs font-bold bg-slate-100 text-slate-600 px-2.5 py-1 rounded-md border border-slate-200">Surrender</span>
-        </div>
+        <div class="flex flex-wrap gap-2" id="drawer-themes"></div>
       </section>
 
       <section>
         <h3 class="text-xs font-black uppercase text-slate-400 tracking-widest mb-3 flex items-center gap-2">
-          <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" /></svg>
+          <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477-4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" /></svg>
           Scriptural References
         </h3>
-        <div class="flex flex-wrap gap-2" id="drawer-scriptures">
-          <span class="text-xs font-bold bg-blue-50 text-blue-600 border border-blue-100 border-dashed px-2.5 py-1 rounded-md italic">Psalm 23</span>
-          <span class="text-xs font-bold bg-blue-50 text-blue-600 border border-blue-100 border-dashed px-2.5 py-1 rounded-md italic">Lamentations 3:22-23</span>
-        </div>
+        <div class="flex flex-wrap gap-2" id="drawer-scriptures"></div>
       </section>
 
       <hr class="border-slate-100" />
@@ -312,18 +326,18 @@ const getDaysText = (daysAgo: number | null) => {
     </div>
   </div>
 
-  <dialog id="song-modal" class="rounded-2xl shadow-2xl border-none p-0 backdrop:backdrop-blur-sm w-full max-w-2xl">
-    <div class="p-8">
-      <div class="flex justify-between items-center mb-6">
-        <h2 id="modal-title" class="text-2xl font-black text-slate-900">New Song</h2>
-        <button id="close-modal" class="text-slate-400 hover:text-slate-600">
-          <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
-          </svg>
-        </button>
-      </div>
+  <dialog id="song-modal" class="rounded-2xl shadow-2xl border-none p-0 backdrop:backdrop-blur-sm w-full max-w-3xl max-h-[90vh] overflow-hidden open:flex open:flex-col">
+    <div class="p-6 md:p-8 border-b border-slate-100 flex justify-between items-center shrink-0">
+      <h2 id="modal-title" class="text-2xl font-black text-slate-900">New Song</h2>
+      <button id="close-modal" class="text-slate-400 hover:text-slate-600 bg-slate-50 p-2 rounded-full transition-all">
+        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+        </svg>
+      </button>
+    </div>
 
-      <form id="song-form" class="space-y-6">
+    <div class="overflow-y-auto p-6 md:p-8">
+      <form id="song-form" class="space-y-8">
         <input type="hidden" name="id" id="song-id-input" />
 
         <div class="space-y-4">
@@ -370,6 +384,35 @@ const getDaysText = (daysAgo: number | null) => {
           </div>
         </div>
 
+        <!-- 2. THEMES SECTION -->
+        <div class="space-y-4">
+          <h3 class="text-sm font-bold text-slate-900 border-b pb-2">Thematic Mapping</h3>
+          <div class="max-h-48 overflow-y-auto p-4 border border-slate-200 rounded-xl bg-slate-50/50">
+            <div class="grid grid-cols-2 sm:grid-cols-3 gap-3">
+              {availableThemes.map((theme) => (
+                <label class="flex items-center gap-2.5 text-sm font-medium text-slate-700 cursor-pointer group">
+                  <input type="checkbox" name="theme_ids" value={theme.id} class="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 transition-all cursor-pointer" />
+                  <span class="group-hover:text-blue-600 transition-colors">{theme.name}</span>
+                </label>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <!-- 3. SCRIPTURES SECTION -->
+        <div class="space-y-4">
+          <div class="flex justify-between items-center border-b pb-2">
+            <h3 class="text-sm font-bold text-slate-900">Scriptural References</h3>
+            <button type="button" id="add-scripture-btn" class="text-xs font-bold text-blue-600 hover:text-blue-800 flex items-center gap-1">
+              <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6m0 0v6m0-6h6m-6 0H6" /></svg>
+              Add Reference
+            </button>
+          </div>
+          <div id="scriptures-container" class="space-y-3">
+            <!-- Dynamic rows will be inserted here -->
+          </div>
+        </div>
+
         <div class="space-y-4">
           <h3 class="text-sm font-bold text-slate-900 border-b pb-2">Streaming Links</h3>
           <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -393,7 +436,7 @@ const getDaysText = (daysAgo: number | null) => {
           <input name="last_played" type="date" class="w-full md:w-1/3 border border-slate-200 p-3 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none font-medium text-sm" />
         </div>
 
-        <button type="submit" id="submit-btn" class="w-full bg-blue-600 text-white py-4 rounded-xl font-black text-lg shadow-lg shadow-blue-100 hover:bg-blue-700 transition-all mt-6">
+        <button type="submit" id="submit-btn" class="w-full bg-blue-600 text-white py-4 rounded-xl font-black text-lg shadow-lg shadow-blue-100 hover:bg-blue-700 transition-all mt-8">
           Save Song
         </button>
       </form>
@@ -404,22 +447,36 @@ const getDaysText = (daysAgo: number | null) => {
 <script>
   import { actions } from 'astro:actions';
 
+  // [ ... Search, Sort, Drawer logic from previous file remains identical ... ]
   const searchInput = document.getElementById('search-bar') as HTMLInputElement;
   const sortDropdown = document.getElementById('sort-filter') as HTMLSelectElement;
   const filterButtons = document.querySelectorAll('#lang-filter button');
   const rows = document.querySelectorAll('.song-row');
   const tableBody = document.querySelector('tbody') as HTMLTableSectionElement;
 
-  // --- FILTER ---
-  let filterTimeout: ReturnType<typeof setTimeout>;
+  // Helper to safely parse dataset attributes
+  const safeJSONParse = (dataString: string | null, fallback = []) => {
+    if (!dataString) return fallback;
+    try {
+      return JSON.parse(dataString);
+    } catch (error) {
+      console.error("Failed to parse JSON attribute:", error);
+      return fallback;
+    }
+  };
 
+  let filterTimeout: ReturnType<typeof setTimeout>;
   function applyFilters(immediate = false) {
     clearTimeout(filterTimeout);
     const execute = () => {
-      const searchTerm = searchInput.value.toLowerCase();
+      // Safely get the search input value
+      const searchInput = document.getElementById('search-bar') as HTMLInputElement | null;
+      const searchTerm = searchInput?.value.toLowerCase() || '';
+      
       const activeLang = document.querySelector('#lang-filter button.bg-slate-900')?.getAttribute('data-lang') ?? 'All';
 
-      rows.forEach(row => {
+      // Dynamically query rows to prevent stale NodeLists
+      document.querySelectorAll('.song-row').forEach(row => {
         const el = row as HTMLElement;
         const matchesSearch = (el.getAttribute('data-title') || '').includes(searchTerm) || (el.getAttribute('data-artist') || '').includes(searchTerm);
         const matchesLang = activeLang === 'All' || el.getAttribute('data-language') === activeLang;
@@ -428,9 +485,7 @@ const getDaysText = (daysAgo: number | null) => {
     };
     if (immediate) execute(); else filterTimeout = setTimeout(execute, 250);
   }
-
   searchInput?.addEventListener('input', () => applyFilters());
-
   filterButtons.forEach(btn => {
     btn.addEventListener('click', () => {
       filterButtons.forEach(b => { b.classList.remove('bg-slate-900', 'text-white'); b.classList.add('text-slate-500'); });
@@ -440,11 +495,9 @@ const getDaysText = (daysAgo: number | null) => {
     });
   });
 
-  // --- SORT ---
   function applySort() {
     const rowsArray = Array.from(document.querySelectorAll('.song-row')) as HTMLElement[];
     const [sortType, direction] = sortDropdown.value.split('-');
-
     rowsArray.sort((a, b) => {
       if (sortType === 'title' || sortType === 'artist') {
         const key = sortType === 'title' ? 'data-title' : 'data-artist';
@@ -469,17 +522,17 @@ const getDaysText = (daysAgo: number | null) => {
       }
       return 0;
     });
-
     rowsArray.forEach(row => tableBody.appendChild(row));
   }
   sortDropdown?.addEventListener('change', applySort);
 
-  // --- DRAWER ---
   const drawer = document.getElementById('song-drawer') as HTMLDivElement;
   const backdrop = document.getElementById('drawer-backdrop') as HTMLDivElement;
   const closeDrawerBtn = document.getElementById('close-drawer') as HTMLButtonElement;
   const drawerTitle = document.getElementById('drawer-title') as HTMLHeadingElement;
   const drawerArtist = document.getElementById('drawer-artist') as HTMLParagraphElement;
+  const drawerThemes = document.getElementById('drawer-themes') as HTMLDivElement;
+  const drawerScriptures = document.getElementById('drawer-scriptures') as HTMLDivElement;
   const historyContainer = document.getElementById('drawer-history-container') as HTMLDivElement;
 
   function closeDrawer() {
@@ -491,7 +544,6 @@ const getDaysText = (daysAgo: number | null) => {
   closeDrawerBtn?.addEventListener('click', closeDrawer);
   backdrop?.addEventListener('click', closeDrawer);
 
-  // Renders history entries into the drawer timeline
   function renderHistory(historyData: { date: string; key: string; lead_singer: string }[]) {
     if (historyData.length === 0) {
       historyContainer.innerHTML = `<p class="text-sm text-slate-400 italic text-center py-4 border border-dashed border-slate-200 rounded-lg bg-slate-50">No recent performance history found.</p>`;
@@ -514,6 +566,7 @@ const getDaysText = (daysAgo: number | null) => {
     `).join('');
   }
 
+  // Row Click to Open Drawer
   rows.forEach(row => {
     row.addEventListener('click', async (e) => {
       if ((e.target as HTMLElement).closest('.edit-btn, .delete-btn, .social-link')) return;
@@ -521,20 +574,40 @@ const getDaysText = (daysAgo: number | null) => {
       const title = row.getAttribute('data-raw-title') || 'Unknown';
       const artist = row.getAttribute('data-raw-artist') || 'Unknown Artist';
       const songId = row.getAttribute('data-song-id');
+      const themesData = safeJSONParse(row.getAttribute('data-themes'));
+      const scripturesData = safeJSONParse(row.getAttribute('data-scriptures'));  
 
       drawerTitle.innerText = title;
       drawerArtist.innerText = artist;
 
-      // Show drawer immediately with a loading state
-      historyContainer.innerHTML = `<p class="text-sm text-slate-400 italic text-center py-4 animate-pulse">Loading history...</p>`;
+      if (Array.isArray(themesData) && themesData.length > 0) {
+        drawerThemes.innerHTML = themesData
+          .filter((t: any) => t?.theme?.name) // Ensure the property actually exists
+          .map((t: any) => `<span class="text-xs font-bold bg-slate-100 text-slate-600 px-2.5 py-1 rounded-md border border-slate-200">${t.theme.name}</span>`)
+          .join('');
+      } else {
+        drawerThemes.innerHTML = `<span class="text-xs text-slate-400 italic">No themes mapped.</span>`;
+      }
 
+      // Safely map scriptures
+      if (Array.isArray(scripturesData) && scripturesData.length > 0) {
+        drawerScriptures.innerHTML = scripturesData
+          .filter((s: any) => s?.book)
+          .map((s: any) => {
+            const passage = `${s.book} ${s.chapter ? s.chapter : ''}${s.verse_display ? ':' + s.verse_display : ''}`.trim();
+            return `<span class="text-xs font-bold bg-blue-50 text-blue-600 border border-blue-100 border-dashed px-2.5 py-1 rounded-md italic">${passage}</span>`;
+          }).join('');
+      } else {
+        drawerScriptures.innerHTML = `<span class="text-xs text-slate-400 italic">No scripture references mapped.</span>`;
+      }
+
+      historyContainer.innerHTML = `<p class="text-sm text-slate-400 italic text-center py-4 animate-pulse">Loading history...</p>`;
       backdrop.classList.remove('hidden');
       setTimeout(() => {
         backdrop.classList.remove('opacity-0');
         drawer.classList.remove('translate-x-full');
       }, 10);
 
-      // Fetch history lazily — only for the song the user just opened
       if (songId) {
         try {
           const res = await fetch(`/api/song-history/${songId}`);
@@ -547,7 +620,46 @@ const getDaysText = (daysAgo: number | null) => {
     });
   });
 
-  // --- MODAL ---
+  // --- NEW: DYNAMIC SCRIPTURE ROWS SYSTEM ---
+  const booksOfTheBible = [
+    "Genesis", "Exodus", "Leviticus", "Numbers", "Deuteronomy", "Joshua", "Judges", "Ruth", "1 Samuel", "2 Samuel", 
+    "1 Kings", "2 Kings", "1 Chronicles", "2 Chronicles", "Ezra", "Nehemiah", "Esther", "Job", "Psalms", "Proverbs", 
+    "Ecclesiastes", "Song of Solomon", "Isaiah", "Jeremiah", "Lamentations", "Ezekiel", "Daniel", "Hosea", "Joel", 
+    "Amos", "Obadiah", "Jonah", "Micah", "Nahum", "Habakkuk", "Zephaniah", "Haggai", "Zechariah", "Malachi",
+    "Matthew", "Mark", "Luke", "John", "Acts", "Romans", "1 Corinthians", "2 Corinthians", "Galatians", "Ephesians", 
+    "Philippians", "Colossians", "1 Thessalonians", "2 Thessalonians", "1 Timothy", "2 Timothy", "Titus", "Philemon", 
+    "Hebrews", "James", "1 Peter", "2 Peter", "1 John", "2 John", "3 John", "Jude", "Revelation"
+  ];
+
+  const scripturesContainer = document.getElementById('scriptures-container') as HTMLDivElement;
+  const addScriptureBtn = document.getElementById('add-scripture-btn') as HTMLButtonElement;
+
+  function addScriptureRow(book = '', chapter = '', verse_display = '') {
+    const row = document.createElement('div');
+    row.className = 'flex items-center gap-2 scripture-row bg-slate-50 p-2 rounded-xl border border-slate-100';
+    
+    // Generate the <select> options
+    const options = booksOfTheBible.map(b => `<option value="${b}" ${b === book ? 'selected' : ''}>${b}</option>`).join('');
+
+    row.innerHTML = `
+      <select class="flex-1 min-w-0 border border-slate-200 p-2.5 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none scripture-book bg-white">
+        <option value="" disabled ${!book ? 'selected' : ''}>Select Book</option>
+        ${options}
+      </select>
+      <input type="number" placeholder="Ch" value="${chapter}" class="w-16 border border-slate-200 p-2.5 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none scripture-chapter text-center" />
+      <input type="text" placeholder="Verse(s)" value="${verse_display}" class="w-24 border border-slate-200 p-2.5 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none scripture-verse" />
+      <button type="button" class="text-red-400 hover:text-red-600 p-2 rounded-lg hover:bg-red-50 transition-colors remove-scripture-btn">
+        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M9 2a1 1 0 00-.894.553L7.382 4H4a1 1 0 000 2v10a2 2 0 002 2h8a2 2 0 002-2V6a1 1 0 100-2h-3.382l-.724-1.447A1 1 0 0011 2H9zM7 8a1 1 0 012 0v6a1 1 0 11-2 0V8zm5-1a1 1 0 00-1 1v6a1 1 0 102 0V8a1 1 0 00-1-1z" clip-rule="evenodd" /></svg>
+      </button>
+    `;
+
+    row.querySelector('.remove-scripture-btn')?.addEventListener('click', () => row.remove());
+    scripturesContainer.appendChild(row);
+  }
+
+  addScriptureBtn?.addEventListener('click', () => addScriptureRow());
+
+  // --- MODAL & FORM LOGIC ---
   const modal = document.getElementById('song-modal') as HTMLDialogElement;
   const modalTitle = document.getElementById('modal-title') as HTMLHeadingElement;
   const openBtn = document.getElementById('open-modal');
@@ -560,15 +672,21 @@ const getDaysText = (daysAgo: number | null) => {
     form.reset();
     idInput.value = '';
     modalTitle.innerText = 'New Song';
+    scripturesContainer.innerHTML = ''; // Clear rows
+    addScriptureRow(); // Start with one empty row
     modal.showModal();
   });
 
   document.querySelectorAll('.edit-btn').forEach(btn => {
     btn.addEventListener('click', (e) => {
+      const parentRow = (e.currentTarget as HTMLElement).closest('.song-row');
       const data = (e.currentTarget as HTMLButtonElement).dataset;
+      
       form.reset();
       idInput.value = data.id || '';
       modalTitle.innerText = 'Edit Song';
+      
+      // Populate standard text inputs
       (form.elements.namedItem('title') as HTMLInputElement).value = data.title || '';
       (form.elements.namedItem('artist') as HTMLInputElement).value = data.artist === 'null' ? '' : (data.artist || '');
       (form.elements.namedItem('bpm') as HTMLInputElement).value = data.bpm === 'null' ? '' : (data.bpm || '');
@@ -580,6 +698,23 @@ const getDaysText = (daysAgo: number | null) => {
       (form.elements.namedItem('youtube') as HTMLInputElement).value = data.youtube === 'null' ? '' : (data.youtube || '');
       (form.elements.namedItem('apple_music') as HTMLInputElement).value = data.apple_music === 'null' ? '' : (data.apple_music || '');
       (form.elements.namedItem('last_played') as HTMLInputElement).value = data.last_played === 'null' ? '' : (data.last_played || '');
+      
+      // Populate Theme Checkboxes
+      const themesData = JSON.parse(parentRow?.getAttribute('data-themes') || '[]');
+      const assignedThemeIds = themesData.map((t: any) => t.theme.id);
+      document.querySelectorAll('input[name="theme_ids"]').forEach((cb: any) => {
+        cb.checked = assignedThemeIds.includes(cb.value);
+      });
+
+      // Populate Scripture Rows
+      scripturesContainer.innerHTML = '';
+      const scripturesData = JSON.parse(parentRow?.getAttribute('data-scriptures') || '[]');
+      if (scripturesData.length > 0) {
+        scripturesData.forEach((s: any) => addScriptureRow(s.book, s.chapter || '', s.verse_display || ''));
+      } else {
+        addScriptureRow(); // Leave one blank if none exist
+      }
+
       modal.showModal();
     });
   });
@@ -602,36 +737,71 @@ const getDaysText = (daysAgo: number | null) => {
 
   form?.addEventListener('submit', async (e) => {
     e.preventDefault();
+    const submitBtn = document.getElementById('submit-btn') as HTMLButtonElement | null;
+    if (!submitBtn) return;
+
     const originalText = submitBtn.innerText;
     submitBtn.innerText = 'Saving...';
     submitBtn.disabled = true;
     submitBtn.classList.add('opacity-75', 'cursor-not-allowed');
 
-    const formData = new FormData(form);
-    const songId = idInput.value;
-    const payload = {
-      title: formData.get('title') as string,
-      artist: (formData.get('artist') as string) || null,
-      bpm: formData.get('bpm') ? Number(formData.get('bpm')) : null,
-      language: (formData.get('language') as string) || null,
-      original_key: (formData.get('original_key') as string) || null,
-      time_signature: (formData.get('time_signature') as string) || null,
-      ccli_number: (formData.get('ccli_number') as string) || null,
-      spotify: (formData.get('spotify') as string) || null,
-      youtube: (formData.get('youtube') as string) || null,
-      apple_music: (formData.get('apple_music') as string) || null,
-      last_played: (formData.get('last_played') as string) || null,
-    };
+    try {
+      const formData = new FormData(form);
+      const idInput = document.getElementById('song-id-input') as HTMLInputElement | null;
+      const songId = idInput?.value;
 
-    const { error } = songId ? await actions.updateSong({ id: songId, ...payload }) : await actions.addSong(payload);
+      const theme_ids = Array.from(document.querySelectorAll('input[name="theme_ids"]:checked')).map((cb: any) => cb.value);
 
-    if (error) {
-      alert(error.message);
+      const scriptures: any[] = [];
+      document.querySelectorAll('.scripture-row').forEach((row) => {
+        const book = (row.querySelector('.scripture-book') as HTMLSelectElement)?.value;
+        const chapterStr = (row.querySelector('.scripture-chapter') as HTMLInputElement)?.value;
+        const verse = (row.querySelector('.scripture-verse') as HTMLInputElement)?.value;
+        
+        if (book) {
+          // Safely parse the chapter, falling back to null if the user typed text
+          const parsedChapter = parseInt(chapterStr, 10);
+          scriptures.push({
+            book,
+            chapter: isNaN(parsedChapter) ? null : parsedChapter,
+            verse_display: verse || null
+          });
+        }
+      });
+
+      const payload = {
+        title: formData.get('title') as string,
+        artist: (formData.get('artist') as string) || null,
+        bpm: formData.get('bpm') ? Number(formData.get('bpm')) : null,
+        language: (formData.get('language') as string) || null,
+        original_key: (formData.get('original_key') as string) || null,
+        time_signature: (formData.get('time_signature') as string) || null,
+        ccli_number: (formData.get('ccli_number') as string) || null,
+        spotify: (formData.get('spotify') as string) || null,
+        youtube: (formData.get('youtube') as string) || null,
+        apple_music: (formData.get('apple_music') as string) || null,
+        last_played: (formData.get('last_played') as string) || null,
+        theme_ids,
+        scriptures
+      };
+
+      const { error } = songId 
+          ? await actions.updateSong({ id: songId, ...payload }) 
+          : await actions.addSong(payload);
+
+      if (error) throw new Error(error.message);
+      
+      // Success: Reload to show new data
+      window.location.reload();
+
+    } catch (error: any) {
+      console.error("Submission failed:", error);
+      alert(`Failed to save song: ${error.message || 'Unknown error occurred.'}`);
+    } finally {
+      // Always restore the button state, even if an error occurred
       submitBtn.innerText = originalText;
       submitBtn.disabled = false;
       submitBtn.classList.remove('opacity-75', 'cursor-not-allowed');
-    } else {
-      window.location.reload();
     }
   });
 </script>
