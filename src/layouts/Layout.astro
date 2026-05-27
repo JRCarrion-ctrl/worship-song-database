@@ -58,6 +58,23 @@ const currentPath = Astro.url.pathname.replace(/\/$/, '') || '/';
     <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
       <slot />
     </main>
+    <nav class="md:hidden fixed bottom-0 left-0 right-0 w-full bg-white/90 backdrop-blur border-t border-slate-200 z-50 pb-safe">
+      <div class="flex justify-around items-center h-16 px-2">
+        <a href="/" class={`flex flex-col items-center justify-center w-full h-full gap-1 transition-colors ${currentPath === '/' ? 'text-blue-600' : 'text-slate-400 hover:text-slate-600'}`}>
+          <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19V6l12-3v13M9 19c-1.22 0-2.25.93-2.5 2.14M9 19c.68 0 1.25.93 1.5 2.14M21 16c-1.22 0-2.25.93-2.5 2.14M21 16c.68 0 1.25.93 1.5 2.14" />
+          </svg>
+          <span class="text-[10px] font-bold">Library</span>
+        </a>
+        
+        <a href="/services" class={`flex flex-col items-center justify-center w-full h-full gap-1 transition-colors ${currentPath === '/services' ? 'text-blue-600' : 'text-slate-400 hover:text-slate-600'}`}>
+          <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+          </svg>
+          <span class="text-[10px] font-bold">Services</span>
+        </a>
+      </div>
+    </nav>
   </body>
 </html>
 
