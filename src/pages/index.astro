@@ -7,6 +7,10 @@ if (!session) return Astro.redirect('/api/auth/signin');
 
 const isAdmin = (session.user as any)?.roles?.includes('worship_edit');
 
+// Base URL of the worship app (chord charts live there) — enables the
+// per-song "Chart" deep link when set.
+const appBaseUrl = (import.meta.env.APP_BASE_URL || '').replace(/\/+$/, '');
+
 interface Song {
   id: string;
   title: string;
@@ -155,6 +159,7 @@ const getDaysText = (daysAgo: number | null) => {
         <button data-lang="All" class="px-4 py-1.5 rounded-lg text-xs font-bold transition-all bg-slate-900 text-white">All</button>
         <button data-lang="English" class="px-4 py-1.5 rounded-lg text-xs font-bold transition-all text-slate-500 hover:text-slate-700">English</button>
         <button data-lang="Spanish" class="px-4 py-1.5 rounded-lg text-xs font-bold transition-all text-slate-500 hover:text-slate-700">Spanish</button>
+        <button data-lang="Bilingual" class="px-4 py-1.5 rounded-lg text-xs font-bold transition-all text-slate-500 hover:text-slate-700">Bilingual</button>
       </div>
 
       {isAdmin && (
@@ -253,7 +258,17 @@ const getDaysText = (daysAgo: number | null) => {
                   )}
                 </div>
                 {song.firestore_id && (
-                  <span class="text-[9px] font-black bg-slate-100 text-slate-500 px-2 py-0.5 rounded border border-slate-200 uppercase tracking-tighter">FS Sync</span>
+                  appBaseUrl ? (
+                    <a
+                      href={`${appBaseUrl}/?song=${song.firestore_id}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="social-link text-[9px] font-black bg-emerald-50 text-emerald-600 px-2 py-0.5 rounded border border-emerald-200 uppercase tracking-tighter hover:bg-emerald-100 hover:scale-105 active:scale-95 transition-all"
+                      title="Open chord chart in the worship app"
+                    >Chart ↗</a>
+                  ) : (
+                    <span class="text-[9px] font-black bg-slate-100 text-slate-500 px-2 py-0.5 rounded border border-slate-200 uppercase tracking-tighter">FS Sync</span>
+                  )
                 )}
               </td>
               <td class="px-6 py-5 text-right w-24">
@@ -619,6 +634,20 @@ const getDaysText = (daysAgo: number | null) => {
       }
     });
   });
+
+  // Deep link from the worship app: ?song=<library-uuid> opens that song's
+  // drawer (the row click handler does the rest).
+  const deepLinkSongId = new URLSearchParams(window.location.search).get('song');
+  if (deepLinkSongId) {
+    const targetRow = document.querySelector(
+      `.song-row[data-song-id="${CSS.escape(deepLinkSongId)}"]`
+    ) as HTMLElement | null;
+    if (targetRow) {
+      targetRow.scrollIntoView({ block: 'center' });
+      targetRow.click();
+    }
+    history.replaceState({}, '', window.location.pathname);
+  }
 
   // --- NEW: DYNAMIC SCRIPTURE ROWS SYSTEM ---
   const booksOfTheBible = [
