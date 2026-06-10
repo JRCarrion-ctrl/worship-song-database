@@ -10,5 +10,12 @@
     { "binding": "SESSION", "id": "db8e96564945404c8bba8d9a713765c9" }
   ],
   "images": { "binding": "IMAGES" },
-  "observability": { "enabled": true }
+  "observability": { "enabled": true },
+  // Worship-app integration (/api/app/*). ALLOWED_ORG_CODE is a secret:
+  //   wrangler secret put ALLOWED_ORG_CODE   (the app's 9-digit org code)
+  "vars": {
+    "FIREBASE_PROJECT_ID": "ccf-worship-4278d",
+    "ALLOWED_ORIGINS": "https://ccf-worship-4278d.web.app,https://ccf-worship-4278d.firebaseapp.com,http://localhost:5173",
+    "APP_BASE_URL": "https://ccf-worship-4278d.web.app"
+  }
 }
