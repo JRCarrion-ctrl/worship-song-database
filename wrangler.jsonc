@@ -1,14 +1,15 @@
 {
-  "compatibility_date": "2026-05-12",
-  "compatibility_flags": ["global_fetch_strictly_public", "nodejs_compat"],
-  "name": "worship-song-database",
-  "main": "@astrojs/cloudflare/entrypoints/server",
-  "assets": {
-    "directory": "./dist/client"   // ← corrected path, no binding name
-  },
-  "kv_namespaces": [
-    { "binding": "SESSION", "id": "db8e96564945404c8bba8d9a713765c9" }
-  ],
-  "images": { "binding": "IMAGES" },
-  "observability": { "enabled": true }
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "worship-song-database",
+	"main": ".svelte-kit/cloudflare/_worker.js",
+	"compatibility_date": "2026-05-12",
+	"compatibility_flags": ["global_fetch_strictly_public", "nodejs_compat"],
+	"assets": {
+		"binding": "ASSETS",
+		"directory": ".svelte-kit/cloudflare"
+	},
+	"kv_namespaces": [
+		{ "binding": "SESSION", "id": "db8e96564945404c8bba8d9a713765c9" }
+	],
+	"observability": { "enabled": true }
 }
